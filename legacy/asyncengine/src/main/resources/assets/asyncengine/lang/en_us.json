@@ -1,0 +1,5 @@
+{
+  "asyncengine.command.status": "AsyncEngine Status",
+  "asyncengine.command.sync.added": "Added to sync list: %s",
+  "asyncengine.command.sync.removed": "Removed from sync list: %s"
+}

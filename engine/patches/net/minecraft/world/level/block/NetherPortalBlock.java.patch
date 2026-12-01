@@ -1,0 +1,72 @@
+--- a/net/minecraft/world/level/block/NetherPortalBlock.java
++++ b/net/minecraft/world/level/block/NetherPortalBlock.java
+@@ -117,6 +_,30 @@
+             : 0;
+     }
+ 
++    // Neo: server engine - see Portal#getTargetDimension. Pure computation on the source's own key.
++    @Nullable
++    @Override
++    public ResourceKey<Level> getTargetDimension(ServerLevel current) {
++        return current.dimension() == Level.NETHER ? Level.OVERWORLD : Level.NETHER;
++    }
++
++    // Neo: server engine - reduce the entry portal to the two values the destination actually needs,
++    // read here where the caller owns this level.
++    @Nullable
++    @Override
++    public Portal.EntryContext captureEntry(ServerLevel source, Entity entity, BlockPos portalPos) {
++        BlockState blockstate = source.getBlockState(portalPos);
++        if (!blockstate.hasProperty(BlockStateProperties.HORIZONTAL_AXIS)) {
++            return new Portal.EntryContext(Direction.Axis.X, new Vec3(0.5, 0.0, 0.0));
++        }
++
++        Direction.Axis axis = blockstate.getValue(BlockStateProperties.HORIZONTAL_AXIS);
++        BlockUtil.FoundRectangle rectangle = BlockUtil.getLargestRectangleAround(
++            portalPos, axis, 21, Direction.Axis.Y, 21, p_tessera_ -> source.getBlockState(p_tessera_) == blockstate
++        );
++        return new Portal.EntryContext(axis, entity.getRelativePortalPosition(axis, rectangle));
++    }
++
+     @Nullable
+     @Override
+     public DimensionTransition getPortalDestination(ServerLevel p_350444_, Entity p_350334_, BlockPos p_350764_) {
+@@ -137,6 +_,9 @@
+     private DimensionTransition getExitPortal(
+         ServerLevel p_350564_, Entity p_350493_, BlockPos p_350379_, BlockPos p_350747_, boolean p_350326_, WorldBorder p_350718_
+     ) {
++        // Neo: server engine - signature and body deliberately unchanged; mods inject here. The entry
++        // capture arrives beside the call rather than through it.
++        Portal.EntryContext tesseraCaptured = net.neoforged.neoforge.tessera.transfer.EntityTransfer.currentEntryCapture();
+         Optional<BlockPos> optional = p_350564_.getPortalForcer().findClosestPortalPosition(p_350747_, p_350326_, p_350718_);
+         BlockUtil.FoundRectangle blockutil$foundrectangle;
+         DimensionTransition.PostDimensionTransition dimensiontransition$postdimensiontransition;
+@@ -153,7 +_,11 @@
+             );
+             dimensiontransition$postdimensiontransition = DimensionTransition.PLAY_PORTAL_SOUND.then(p_351967_ -> p_351967_.placePortalTicket(blockpos));
+         } else {
+-            Direction.Axis direction$axis = p_350493_.level().getBlockState(p_350379_).getOptionalValue(AXIS).orElse(Direction.Axis.X);
++            // Neo: server engine - prefer the axis captured on the source side; reading it here would
++            // reach into a level this thread does not own once transfers run through a region.
++            Direction.Axis direction$axis = tesseraCaptured != null
++                ? tesseraCaptured.axis()
++                : p_350493_.level().getBlockState(p_350379_).getOptionalValue(AXIS).orElse(Direction.Axis.X);
+             Optional<BlockUtil.FoundRectangle> optional1 = p_350564_.getPortalForcer().createPortal(p_350747_, direction$axis);
+             if (optional1.isEmpty()) {
+                 LOGGER.error("Unable to create a portal, likely target out of worldborder");
+@@ -162,6 +_,15 @@
+ 
+             blockutil$foundrectangle = optional1.get();
+             dimensiontransition$postdimensiontransition = DimensionTransition.PLAY_PORTAL_SOUND.then(DimensionTransition.PLACE_PORTAL_TICKET);
++        }
++
++        // Neo: server engine - a capture already answers what the source level would be asked for.
++        if (tesseraCaptured != null) {
++            return createDimensionTransition(
++                p_350564_, blockutil$foundrectangle, tesseraCaptured.axis(), tesseraCaptured.relativePosition(),
++                p_350493_, p_350493_.getDeltaMovement(), p_350493_.getYRot(), p_350493_.getXRot(),
++                dimensiontransition$postdimensiontransition
++            );
+         }
+ 
+         return getDimensionTransitionFromExit(p_350493_, p_350379_, blockutil$foundrectangle, p_350564_, dimensiontransition$postdimensiontransition);

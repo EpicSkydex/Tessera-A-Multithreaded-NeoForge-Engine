@@ -1,0 +1,22 @@
+a8031ec|2026-07-30|Phase 2: refuse known optimizers, verify the call sites, and show the numbers
+51ec465|2026-07-30|Guard the navigation call sites, and tell Lithium overriders what is still required
+d416c37|2026-07-30|Tessera: rebrand the companion mod and make /tessera monitor the headline
+cbfc2b4|2026-07-30|Guard the vanilla instructions mods inject on, and catch AI-Improvements
+9e20366|2026-07-31|Guard the spawn call site, and put the routing pair on the monitor
+8dbbdf4|2026-08-01|Guard the membership pair, and put every partition counter on one command
+30a5810|2026-08-01|Show which caller adopted, and how often the partition declined to
+9ec6238|2026-08-02|Put all five spawn exits on the monitor, not three of them
+cccb24c|2026-08-02|/tessera profile: the phase breakdown, with the units kept apart
+b0e3e84|2026-08-02|Print the median beside the mean, because they answer different questions
+a644c4f|2026-08-02|Show chunk-read misses on the monitor
+b6b953a|2026-08-02|Show the delivery-time retirement on the monitor
+478a180|2026-08-05|Show deliveries that arrive about a different section than they were posted for
+08027df|2026-08-06|Show the barrier as its parts, not as one number
+19095b4|2026-08-06|Compare the pump witness against the counter on its own clock
+f9d8f30|2026-08-06|Print why the barrier outlasted the work inside it
+082c1a4|2026-08-06|Show the park overshoot, so the verdict has its evidence beside it
+0bb041a|2026-08-06|Show the spin, and the count that says it caught the barrier
+f4d0752|2026-08-06|Print the budget beside the estimate it came from
+dd4d711|2026-08-06|Watch the POI state, and let the witness list come from one place
+8d4a9d6|2026-08-06|Point the POI call sites at requireOwnSection, and show the pair that decides
+87f26e2|2026-08-07|Protect the three new structures, and witness their classes

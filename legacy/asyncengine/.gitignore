@@ -1,0 +1,32 @@
+# Gradle / Build
+.gradle/
+build/
+out/
+/bin/
+classes/
+
+# Minecraft-Testlaeufe
+run/
+runs/
+run-*/
+logs/
+crash-reports/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Betriebssystem
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Geheimnisse
+.env
+*.env

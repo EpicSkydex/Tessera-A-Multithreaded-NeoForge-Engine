@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Source — Tessera</title>
+<meta name="description" content="The complete Tessera source — the engine fork&#x27;s changes to NeoForge 1.21.1, every test, the load-test harness and the companion mod — browsable, searchable and downloadable.">
+<meta property="og:title" content="Source — Tessera">
+<meta property="og:description" content="The complete Tessera source — the engine fork&#x27;s changes to NeoForge 1.21.1, every test, the load-test harness and the companion mod — browsable, searchable and downloadable.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css?v=3184eb00">
+<script>try{var t=localStorage.getItem("tessera-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="source">
+<header class="site"><div class="container">
+<div class="titlebar">
+<a class="brand" href="index.html"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="19" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="10" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/></svg><span><span class="owner">EpicSkydex</span> <span class="slash">/</span> <strong>Tessera</strong></span></a>
+<span class="Label wip">Work in progress</span>
+<span class="spacer"></span>
+<button class="theme-btn" id="theme" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">◐</button>
+</div>
+<nav class="main" aria-label="Main"><a href="index.html">Overview</a><a href="architecture.html">Architecture</a><a href="findings.html">Findings <span class="counter">25</span></a><a href="measurements.html">Measurements</a><a href="compatibility.html">Mods</a><a href="timeline.html">Timeline</a><a href="source.html" aria-current="page">Source <span class="counter">212</span></a><a href="docs.html">Documents <span class="counter">9</span></a><a href="build.html">Build & run</a><a href="about.html">About</a></nav>
+</div></header>
+<main><div class="container">
+<div class="flash" role="note"><strong>Work in progress — not fully playable yet.</strong> It already boots and ticks a 451-mod pack in parallel in tests, but it has not been proven in long real-player sessions, so it is not ready for a production server. <a href="about.html#read-first">What works and what does not →</a></div>
+<p class="kicker">All of it</p>
+<h1>Source</h1>
+<p class="lede">212 files, 39,401 lines: everything the project changed or wrote, at the final commits. (The full NeoForge tree is in <code>engine/</code>.) Browse the tree, search inside files, link to a line (<code>#L123</code>), or take the whole thing as a patch.</p>
+
+<div class="callout"><span class="title">What this lists</span>
+This browser lists what Tessera <strong>changed or added</strong>: the 126 files the fork differs from NeoForge 1.21.1 (<code>127d502d9</code>) at <code>fc6d2c43c</code>, the companion mod (<code>87f26e2</code>), the abandoned <code>legacy/asyncengine</code> predecessor and the launch examples. The <strong>complete buildable tree</strong> — all of NeoForge with Tessera — is in <code>engine/</code> in the repository. Minecraft's own code appears only as <code>.patch</code> files under <code>engine/patches/</code>, as in NeoForge's repository. Two third-party player names are redacted.</div>
+
+<div class="viewer" id="viewer">
+  <aside class="side" aria-label="Files">
+    <input type="search" id="filter" placeholder="Filter files by name…" aria-label="Filter files by name" autocomplete="off">
+    <ul class="tree" id="tree"><li class="muted small">Loading file list…</li></ul>
+  </aside>
+  <section aria-live="polite">
+    <div id="welcome">
+      <h2 style="margin-top:0">Start anywhere</h2>
+      <div class="tablewrap"><table id="groups"><thead><tr><th>Group</th><th class="num">Files</th><th class="num">Lines</th></tr></thead><tbody></tbody></table></div>
+      <h3>Good first files</h3>
+      <ul class="prose" id="firstfiles"></ul>
+      <h3>Search inside all files</h3>
+      <form id="grep" class="pg-toolbar" role="search">
+        <input type="search" id="q" placeholder="e.g. requireOwnSection, parkNanos, MERGE_RADIUS" aria-label="Search all source" style="flex:1;min-width:14rem;padding:.5rem .7rem;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit" autocomplete="off">
+        <button class="btn primary" type="submit">Search</button>
+      </form>
+      <p class="muted small">Loads the whole source once (about 212 files) and searches in your browser; nothing is sent anywhere.</p>
+      <div id="results" class="results" hidden></div>
+    </div>
+    <div id="fileview" hidden>
+      <div class="filebar">
+        <span class="path" id="fpath"></span>
+        <span class="small muted" id="fmeta"></span>
+        <span class="small"><a id="fraw" href="#">raw</a> · <button class="btn" id="fcopy" type="button">Copy link to line</button></span>
+      </div>
+      <div class="codebox" id="code" tabindex="0"></div>
+      <p class="small muted" id="fnote" style="margin-top:.6rem"></p>
+    </div>
+  </section>
+</div>
+<noscript><p class="callout warn">The source browser needs JavaScript. Without it, every file is a plain static file in the repository (for example <a href="engine/src/main/java/net/neoforged/neoforge/tessera/Tessera.java">Tessera.java</a>), and <a href="downloads/tessera-vs-neoforge-1.21.1.patch">the patch</a> contains the engine code.</p></noscript>
+
+</div></main>
+<footer class="site"><div class="container">
+<div class="cols">
+<div><h4>Tessera</h4><p>A regionised, multithreaded server engine for NeoForge 1.21.1 — by EpicSkydex. Work in progress, not fully playable yet; last engineering commit 2026-08-07.</p><p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft, and not affiliated with NeoForged.</p></div>
+<div><h4>Explore</h4><p><a href="index.html">Overview</a><br><a href="architecture.html">Architecture</a><br><a href="findings.html">Findings</a><br><a href="measurements.html">Measurements</a><br><a href="compatibility.html">Mods</a><br><a href="timeline.html">Timeline</a><br><a href="source.html">Source</a><br><a href="docs.html">Documents</a><br><a href="build.html">Build & run</a><br><a href="about.html">About</a></p></div>
+<div><h4>Take it with you</h4><p><a href="downloads/tessera-vs-neoforge-1.21.1.patch">Engine patch vs NeoForge 1.21.1</a> (code only)<br><a href="source.html">Browse every source file</a><br><a href="about.html#licence">Licence</a><br>Site assembled 2026-12-01</p></div>
+</div></div></footer>
+<script src="assets/site.js?v=64d1f9bd"></script>
+<script src="assets/vendor/highlight.bundle.min.js"></script>
+<script src="assets/source.js?v=c5826f56"></script>
+</body>
+</html>

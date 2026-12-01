@@ -1,0 +1,268 @@
+"""The findings page content.
+
+Every claim here is taken from the project's own documents (docs.html) and git history; each finding
+links the section it comes from.  Numbers are quoted as the documents give them — they were not
+re-measured when this site was assembled.
+"""
+
+
+def ref(doc: str, sec: str = "") -> str:
+    label = doc.replace("_", " ") if doc != "TESSERA" else "TESSERA"
+    anchor = f"#sec-{sec}" if sec else ""
+    shown = f"{doc} §{sec}" if sec else doc
+    return f'<a href="docs.html?d={doc}{anchor}">{shown}</a>'
+
+
+H3 = "HANDOVER_PHASE_3"
+AH = "ARCHITECTURE_HANDOVER"
+HC = "handover_context"
+T = "TESSERA"
+
+FINDINGS = [
+    # ------------------------------------------------------------------------------------ design
+    {
+        "id": "F01",
+        "title": "Ownership, not locking, is the unit of safety",
+        "tags": ["design"],
+        "summary": "The earlier proof of concept parallelised the entity list and bolted safety on afterwards. Tessera inverts that.",
+        "what": "The predecessor (<code>Asyncengine</code>) ran entity ticks in parallel over a shared world and tried to make it safe with about seven mixin interception points, a write buffer, deferred spawn/removal queues and retrofitted locks. The guard list was unbounded and depended on which mods were installed; write-buffering broke read-your-own-writes and vanilla ordering (item loss and duplication); <code>catch (Exception) { log }</code> turned races into silent state corruption.",
+        "why": "A lock per chunk would be correct and unusably slow, and deadlock-prone the first time a mod took two in the wrong order. A <em>thread that declares itself safe</em> is not a guarantee at all.",
+        "fix": "Tessera partitions each level by position into <strong>regions</strong>; exactly one thread owns a region at a time. A thread is either a <code>TickThread</code> holding a claim that covers what it touches, or it may not touch it — the type is the credential, there is nothing to forget to set. Anything that must interact across regions is <em>merged into one region first</em>, or posted to the owner. All of the PoC's machinery was deleted rather than ported.",
+        "lesson": "Make the unsafe thing impossible to express, then assert at every entry point to world state instead of assuming.",
+        "evidence": f"Design: {ref(T, '2')}, {ref(AH, '1')}.",
+    },
+    {
+        "id": "F02",
+        "title": "Regions swallow whatever is connected — so one player means no parallelism",
+        "tags": ["design", "measurement"],
+        "summary": "The merge radius is the whole safety argument, and also the ceiling on speed.",
+        "what": "A section is 8×8 chunks (128 blocks). <strong>Any two sections within one section of each other belong to the same region.</strong> A big factory, a long rail line or one player's loaded surroundings therefore become one region on one thread. Parallel dispatch happens only when at least two regions hold ticking entities in the same tick.",
+        "why": "An entity near a section edge reads blocks, targets mobs and starts explosions across that edge constantly. If neighbours could belong to different owners, ordinary behaviour would violate ownership continuously. With the merge radius they satisfy it without knowing it exists. The price: the ceiling is the number of <em>separated activity centres</em>, not the number of worker threads — 23 workers cannot help a tick with one populated region.",
+        "fix": "Accepted trade-off, stated up front: large Create factories and train networks lose parallelism locally. The user explicitly preferred that to async access risking world corruption.",
+        "lesson": "Most “the parallel engine broke X” reports were about code that never ran a worker. The shutdown summary line <code>0 barrier(s) over 0 region task(s)</code> means nothing parallel was tested, whatever else the run says.",
+        "evidence": "Three single-player sessions measured 0 barriers. The first run to dispatch (4 mods, four force-loaded regions >256 blocks apart, 7 m 41 s) reached 7 918 barriers over 31 594 region tasks — 3.99 regions per barrier.",
+    },
+    {
+        "id": "F03",
+        "title": "A dimension change is exactly two illegal operations",
+        "tags": ["design", "concurrency"],
+        "summary": "The canonical cross-region interaction, decomposed — and why entities are removed before their copy is placed.",
+        "what": "Measured in Stage 0.5: changing dimension performs, synchronously and from the <em>source</em> region's thread, (1) <code>Level.setBlock</code> in the destination (<code>PortalForcer.createPortal</code> builds the arrival portal) and (2) <code>ServerLevel.addEntity</code> in the destination. Full chain: <code>Entity.tick → handlePortal → NetherPortalBlock.getExitPortal → PortalForcer.createPortal → Level.setBlock</code>.",
+        "fix": "<code>EntityTransfer</code>: (1) on the source region, now — build a destination-typed copy, give it the original's state, remove the original; (2) on the destination region, on its own tick — find or create the portal and insert the copy. <strong>The original is removed before the copy exists, never the reverse</strong>: a window where both exist is the item/mob duplication bug the PoC had. Dimension change is therefore asynchronous — the same property Folia has. Riders and players fall back to vanilla's synchronous path (a player cannot be copied: <code>EntityType.PLAYER</code> is built with <code>createNothing</code>).",
+        "evidence": f"Under load: 416 transfers begun (all 416 on a region worker), 416 completed. Begun = completed is the property that matters; a transfer that posts but never materialises loses the entity silently. {ref(AH, '2')}.",
+    },
+    {
+        "id": "F04",
+        "title": "State has a nature, and the nature picks the mechanism",
+        "tags": ["design", "method"],
+        "summary": "The Slice 12–14.5 catalogue: four answers for four kinds of shared state.",
+        "what": "Besides world state, the engine has its own level-wide bookkeeping that no ownership check covers: the neighbour updater, block-snapshot capture, block events, path-type cache, the sub-tick counter, entity indices and more. Auditing <code>Level</code> and <code>ServerLevel</code> sorted them by <em>lifetime</em>.",
+        "fix": "<strong>Tick-local</strong> (empty between calls) → a per-thread instance, immune to merge/split. <strong>Region-lifetime, position-keyed</strong> → <code>RegionizedState</code> with real migration on merge/split (block events, entity section index), or discard if it is only a cache (<code>PathTypeCache</code>); placeless ones get a deliberately empty migration. <strong>Identity-keyed</strong> (by id/uuid: <code>EntityLookup</code>, <code>ChunkMap.entityMap</code>, <code>EntityTickList</code>, <code>knownUuids</code>, <code>navigatingMobs</code>) → <em>not</em> partitioned, kept shared and made lock-free, because <code>getEntity(uuid)</code> must answer for the whole level and deferring the writes recreates the PoC's write-buffer failure. <strong>Persistent</strong> (<code>RandomSequences</code>) → shared behind one bounded lock, because partitioning would let a region split — which a player causes by walking — re-roll loot.",
+        "lesson": "Deciding the nature first was cheaper than any implementation error. Confirmed races on the way: <code>CollectingNeighborUpdater</code>'s <code>ArrayDeque</code>, and <code>EntitySectionStorage</code>'s <code>Long2ObjectOpenHashMap</code> + <code>LongAVLTreeSet</code>, which corrupts its AVL tree when two workers move entities into new sections.",
+        "evidence": f"Taxonomy table in {ref(AH, '1')}; Slice 14.5 result: 4 m 58 s under the stimulus that had killed the two previous builds after 34 s and 39 s — 0 crashes, 0 violations across 3.18 M checks.",
+    },
+    # ------------------------------------------------------------------------------------ compat
+    {
+        "id": "F05",
+        "title": "The compatibility surface is the calls inside a method, not its signature",
+        "tags": ["compat", "mistake"],
+        "summary": "Rule: never change or remove a vanilla <code>INVOKE</code> instruction inside a method body. It cost the project twice.",
+        "what": "Slice 6: Lithium <code>@Redirect</code>s <code>shouldTickBlocksAt(...)</code> <em>inside</em> <code>Level.tickBlockEntities</code>. Moving that loop into engine code left the injection with <code>Scanned 0 target(s)</code> and crashed at class load. Second time, after the rule was already written in bold: the navigation assimilation replaced <code>for (Mob mob : navigatingMobs)</code> with a loop over a <code>List&lt;PathNavigation&gt;</code>, deleting <code>Set.iterator()</code> and <code>Mob.getNavigation()</code> from <code>sendBlockUpdated</code>. Immersive Engineering's wire-update callback is an <code>@Inject … @At(INVOKE, target=\"Ljava/util/Set;iterator()…\")</code> on exactly that instruction. ATM10 (470 mods) died at class load. The commit message that introduced it <em>named the risk</em> and shipped anyway.",
+        "fix": "Change only the <em>collection</em> a loop iterates, keep its declared type (<code>Set&lt;Mob&gt;</code>) and the calls in its body. The verifier now guards <em>vanilla</em> instructions other mods are known to inject on, not just Tessera's own. A second rule from the same slice: a restructure must tolerate the same degenerate data the old code did — Lithium parks idle block entities behind a <code>&lt;lithium_sleeping&gt;</code> placeholder with no position, which crashed the new bucketing.",
+        "lesson": "Restructuring may change who runs the work and under which claim. It must not move or delete the INVOKE instructions other people's code is attached to.",
+        "evidence": f"{ref(H3, '1')}, {ref(HC, '1')}.",
+    },
+    {
+        "id": "F06",
+        "title": "There are no private fields when mixins are in the room",
+        "tags": ["compat", "mistake"],
+        "summary": "Changing one private field's declared type killed a modpack boot in 40 seconds.",
+        "what": "Slice 14.5 changed <code>ChunkMap.entityMap</code> from <code>Int2ObjectMap</code> to <code>Map</code>, reasoning “private, so no compatibility surface”. <code>@Accessor</code>/<code>@Shadow</code> reach private fields and match on the <em>descriptor</em>. Create: Steam 'n' Rails and Powergrid both hold <code>@Accessor getEntityMap()Lit/…/Int2ObjectMap;</code> → <code>InvalidAccessorException</code> at class load.",
+        "fix": "Keep the declared type, move the concurrency into the <em>instance</em>: <code>ConcurrentInt2ObjectMap extends AbstractInt2ObjectMap</code> (boxes keys — affordable off the tick path). <code>PatchedFieldSignatureTest</code> now reads <code>patches/</code> and fails the build on any erased-type or modifier change. Six pre-existing upstream changes are allowlisted with that verification; nothing of Tessera's may be.",
+        "evidence": f"{ref(HC, '1')}; test source in <a href=\"source.html?f=engine/tests/src/junit/java/net/neoforged/neoforge/unittest/PatchedFieldSignatureTest.java\">PatchedFieldSignatureTest.java</a>.",
+    },
+    {
+        "id": "F07",
+        "title": "Optimizer mods silently replace the code you patched",
+        "tags": ["compat", "measurement"],
+        "summary": "Two of three incidents were silent. The symptom was a counter reading zero, not a crash.",
+        "what": "<strong>Lithium</strong> <code>@Overwrite</code>s <code>ServerChunkCache.getChunk</code>, where the ownership fast path lives: <strong>0 owned reads</strong> where the clean room produced about 1.3 billion. No crash, no warning. Disabling it (<code>mixin.world.chunk_access=false</code>) changed nothing, because <strong>C2ME</strong>'s <code>shortcutGetChunk</code> injects at the <em>head</em> of the same method and cancels it for every off-thread read of a resident chunk — a second, independent bypass. C2ME also threw <code>ConcurrentModificationException: Async entity unload</code> 28 s after boot (<code>preventAsyncEntityUnload</code>, with no config switch), masked a deadlock for weeks by loading chunks on its own threads, and breaks <code>/forceload</code>, which is why no headless test could populate a second region.",
+        "fix": "<em>Widen, do not delete.</em> The companion mod ships MixinSquared <code>@TargetHandler</code> shims: C2ME's thread assertion is widened to also accept a thread holding a region claim (everything else still throws, with C2ME's message), and their shortcut is cancelled for chunks the caller owns so the read goes back through ownership and is counted. Trap paid for once: injecting at the head of another mod's handler runs <em>before</em> that handler's own thread check, so the shim must repeat it — the first build reported 11.6 M “reclaims” against 0 owned reads.",
+        "lesson": "When a counter reads zero, look for a second bypass before believing the first fix worked. Build paired counters on both sides of a fix: reclaimed shortcuts tracked owned reads to within 535 of 1.17 M, which is what made the shim the <em>demonstrated</em> cause.",
+        "evidence": f"212 mods, 13 m 30 s, STRICT + parallel: 1 174 574 owned reads, 615 barriers, 0 violations across 675 301 checks. Entity-unload shim proven in situ: 99 vouched, 0 refused. {ref(HC, '5')}.",
+    },
+    {
+        "id": "F08",
+        "title": "Detect and refuse; never rename the operator's files",
+        "tags": ["compat", "design"],
+        "summary": "The brief asked for auto-renaming optimizer jars to <code>.jar.disabled</code>. The recommendation was the opposite, and so was what shipped.",
+        "what": "Renaming a file the operator installed is a change to their machine by a server process, with no prompt and no record they will find. Detection is a name-and-version heuristic, so when it is wrong a needed mod simply stops existing.",
+        "fix": "Phase 2 shipped in the companion mod: a boot-time <strong>guard</strong> refuses to start when a known optimizer is present, naming the mod, what it replaces and the exact line that neutralises it, with entries marked <code>MEASURED</code> (only Lithium and C2ME) or <code>PRECAUTIONARY</code> — claiming a measurement it does not have would cost it its credibility the first time it is wrong. An explicit <code>-Dneoforge.tessera.allowOptimizers=…</code> override exists. And a <strong>verifier</strong> reads the post-mixin bytecode of every class carrying a protected call site and reports whether the call survived, <em>and</em> whether another mixin handler runs before it — because Lithium <em>deletes</em> the call while C2ME <em>jumps over</em> it, and a presence-only check would have passed on C2ME's shortcut.",
+        "lesson": "Blacklists go stale (<code>aiimprovements</code> loaded silently because the list said <code>aitweaks</code>). A check that the patch is still in the bytecode does not.",
+        "evidence": f"Verified against stock NeoForge 21.1.244 as a positive control: all declared call sites resolved and all correctly reported absent. 28 protected call sites at the last commit (24 when TESSERA.md was written; the final commit added four for the new structures). {ref(AH, '6')}.",
+    },
+    # ------------------------------------------------------------------------------------ concurrency
+    {
+        "id": "F09",
+        "title": "Two deadlocks, one mistake: waiting on work you are refusing to do",
+        "tags": ["concurrency"],
+        "summary": "Both appeared within a day of each other.",
+        "what": "<strong>1. The chunk executor's task guard.</strong> <code>MainThreadExecutor.pollTask()</code> refused its queue under a narrowed claim — right for an opportunistic drain, fatal for <code>managedBlock</code>, which drains <em>because it cannot proceed</em>. Zero mods, fresh world, hang one minute after a player joined (watchdog at 60 s). It never showed in the modpack because C2ME loads chunks on its own threads: <em>the engine had been depending on a third-party chunk system to avoid deadlocking.</em> <strong>2. The region barrier.</strong> A worker reading a chunk its region does not own hands the request to the server thread and blocks; the server thread was parked in <code>invokeAll</code> waiting for that worker. Reproduced instantly by Create: Aeronautics, whose Sable sub-levels are ground no region owns.",
+        "fix": "Scope the blocking case (<code>enterChunkWait()</code>) and keep refusing opportunistic drains. Make the barrier <strong>wait by working</strong>: it services the chunk queue while its batch is in flight and parks only when there is nothing to run.",
+        "evidence": "6 139 chunk tasks were run by the barrier for blocked workers in one stress run — each would have been a hang. The clean room had recorded five such hand-offs across a whole run and got away with all five.",
+    },
+    {
+        "id": "F10",
+        "title": "Sectioned region inboxes were write-only",
+        "tags": ["concurrency", "measurement"],
+        "summary": "A million messages posted, none delivered, nothing failed.",
+        "what": "<code>RegionInbox</code> was only ever drained for level-wide regions. The tick loop took a sectioned region's claim and never looked at its mail. <code>EntityTransfer</code> escaped by accident (it addresses the level region). The navigation feature posted 1 023 655 recomputes over 232 050 messages: <strong>0 delivered</strong>, all discarded when the region retired. A quieter half: the regionizer refuses to split a region with an undrained inbox, so an inbox that never drains blocks every split for the life of the server — 11 deferred splits, 0 performed.",
+        "fix": "Drain at the four points where a region takes its claim for bulk work. Also: even delivered, the effect would be ~0 — a path recompute reaches about 32 blocks and distinct regions are always ≥128 blocks apart, so cross-region recomputes happen essentially only right after a split. The sender now pre-filters before spending a message.",
+        "lesson": "Pair every <code>posted</code> counter with an <code>applied</code> counter and read the ratio. It was found only because a <code>recomputesApplied()</code> counter was added <em>before</em> the run.",
+        "evidence": f"After the fix: 276 250 posted → 276 250 delivered; deferred splits 11 → 0. {ref(H3, '2')}.",
+    },
+    {
+        "id": "F11",
+        "title": "The tracker shadow: a crash is the test succeeding",
+        "tags": ["concurrency", "design", "measurement"],
+        "summary": "Vanilla's entity-tracking index was re-implemented per region and run beside vanilla's, stopping the server on any disagreement.",
+        "what": "<code>ChunkMap.TrackedEntity.seenBy</code> is a level-wide plain set, safe only because the barrier keeps level-wide phases exclusive of region ticks — nothing enforces that. A region-owned watcher index (<code>RegionizedTrackerIndex</code>) keyed by section replaces it in principle; <code>TrackerShadow</code> runs it beside vanilla and compares: <code>player P in index[S] ⇔ P's tracking view contains at least one chunk of S</code>, fatal in both directions. A wrong answer here is a player who silently stops being told about entities, with the symptom surfacing a week later and nowhere near the cause.",
+        "fix": "The first run with a real player stopped the server within 400 ms of joining (<code>missing EpicSkydex</code>). The feeder recorded what was <em>wanted</em>, not what was <em>added</em>, so sections the partition had not adopted yet were skipped and never revisited. Fix in two halves, both needed (<code>reconcileWatcher</code> offers every wanted section every pass; <code>sectionAdopted</code> seeds new ground from the tracking views). Then the mirror image — <code>surplus</code> 90 s later — because seeding did not tell the feeder's record; then a race on that record (a plain <code>HashMap</code> reachable from a region tick); then two predicates for one question (<code>view.contains</code> vs <code>sectionsOf</code>). Fixed structurally: a reverse map, and the second source of truth <em>deleted</em>.",
+        "lesson": "Each fix was verified red-then-green. The comparison rate is itself a measurement: a view covers a known number of sections, so comparisons per tick measured the <em>effective</em> view distance and caught a client at render distance 3 against a server limit of 10.",
+        "evidence": "One player: 742 959 comparisons, 0 divergences. Two overlapping views (the first time both sides were sets): 533 586 then, over a whole session with four real splits, <strong>966 508 comparisons, 0 divergences</strong>, 701 transitions, 227 retirements. Merge/split migration: 3 636 merged and 3 636 split moves over 404 unattended cycles — exactly 9 per split, predicted before the run, because a player's view covers nine sections.",
+    },
+    {
+        "id": "F12",
+        "title": "The partition only ever grew — and then two predicates disagreed",
+        "tags": ["concurrency", "measurement", "method"],
+        "summary": "Three separate causes, each hiding the next. Same shape as F10.",
+        "what": "<strong>(a)</strong> <code>ThreadedRegionizer.removeChunk</code> was only reached from <code>ChunkEvent.Unload</code>, which never arrives on ATM10: <code>105 sections added, 0 removed</code>. A partition that only grows leaks every section ever visited, and since a region can only split when ground leaves it, splitting was impossible; three split experiments failed against this before anyone counted removals. <strong>(b)</strong> After adding an unload backstop at <code>processUnloads</code>, ground was <em>admitted</em> at the <code>FULL</code> transition but <em>released</em> when the <code>ChunkHolder</code> was dropped — and a holder outlives <code>FULL</code> by <strong>eleven levels</strong> (thirteen chunks past the nearest ticket) while a section is eight chunks wide, so no section with a loaded neighbour could ever retire. <strong>(c)</strong> The tick loop <code>adopt</code>ed ground for a chest on a chunk that had stopped being <code>FULL</code> (its ticker was still registered); vanilla skips it via <code>shouldTickBlocksAt</code>, bucketing did not test.",
+        "fix": "Both directions moved onto one predicate at <code>ChunkMap.onFullChunkStatusChange</code>; bucketing now asks vanilla's own <code>shouldTickBlocksAt</code> before extending the partition. A test pins the <em>consequence</em> (holder reach greater than a section width), not the number eleven, so a Minecraft version that changes it fails a test instead of silently restoring the old behaviour.",
+        "lesson": "Two individually correct halves answering slightly different questions. When state is maintained from two places, the question is not “is each one right” but “are they the same predicate.” Also: <code>execute if loaded</code> answering <em>no</em> is not the same fact as the chunk being dropped from the chunk map — one commit message claimed a fix did not work when it did.",
+        "evidence": f"After: 51 sections, 124 removed, 5 236 releases announced; the partition returns to its exact starting shape after every merge/split cycle (404 cycles, 53.5 min). {ref(H3, '4b')}, {ref(H3, '4e')}.",
+    },
+    {
+        "id": "F13",
+        "title": "The spawn router was aimed at a case that cannot happen",
+        "tags": ["concurrency", "mistake", "measurement"],
+        "summary": "163 blocks against 384 — and three different routes to one assertion.",
+        "what": "The slice assumed vanilla's <code>NaturalSpawner</code> walks spawn packs across region borders. It cannot: spawning happens within 8 chunks of a player and packs drift ~20 blocks, so reach is ~163 blocks; the player's own tickets load everything within view distance, which merges into one region reaching ~255 blocks, and a different region cannot start before 384. The real customer is <em>a mod spawning at an arbitrary coordinate</em> — Ice and Fire's <code>SeaSerpentEntity.updateScale</code> calls <code>addFreshEntity</code> at (0, 0, 0) from a worker holding a region 10 000 blocks away.",
+        "why": "The ownership violations at <code>addEntity</code> were blamed on “rapid teleporting”, then on the <em>delivery</em> path (a routed spawn arriving after the section split or retired), and finally — from a stack trace in a 50-minute run — on a growing plant (<code>GrowingPlantBlock.tick</code> → <code>dropResources</code> → <code>addFreshEntity</code>) outside the claim the server thread held during a scheduled block tick. Three distinct routes to one assertion.",
+        "fix": "A bounded retry for the delivery path was written and then <strong>deleted before it shipped</strong>: of the three ways a section can leave a region (split / merge / retire) only retire is reachable, and after a retire there is nobody to hand the spawn to — a mechanism whose counter can only read zero. Also: <code>postIfForeign</code> had five exits; four were counted and the fifth counted nothing, so four zeroes explained nothing while looking like they did.",
+        "lesson": "Do not build a fix for an assertion that has not yet attributed itself. Three known doors and no fix was the right position.",
+        "evidence": f"Spawns through the call site: 1 487 then 2 704, all local. 9 violations of 3 601 250 checks with 9 deliveries and every other exit at 0. {ref(H3, '4a')}, {ref(H3, '4g')}, {ref(H3, '4m')}.",
+    },
+    {
+        "id": "F14",
+        "title": "PoiManager: a data race found on someone else's server",
+        "tags": ["concurrency", "mistake"],
+        "summary": "Handed the package for one evening, a third party with three players crashed it — and returned no measurements at all.",
+        "what": "<code>ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 129</code> in <code>PoiManager$DistanceTracker.runAllUpdates</code>, reached from <code>MoveThroughVillageGoal.canUse</code> on a region worker. The village-distance graph is level-wide, unsynchronised, and vanilla only ever touches it from the server thread; two mobs in two regions asking “am I near a village?” corrupt it. Every synthetic load in the repository used <strong>cows</strong>, which have no such goal. A first attribution to the newest change (the barrier spin) was wrong — the second crash file settled it.",
+        "why": "It was in none of the documented bounded exceptions and nothing guarded or counted it. The ownership counters read <code>0 violations of 36 620 678 checks</code> — <em>true, and said nothing about this</em>, because <code>ensureOwned</code> sits on block writes and the POI graph is not a block write. The obvious replacement check, <code>ensureOwned(Level)</code>, would not have caught it either: it resolves through <code>Region.coversLevel</code>, which answers “is this claim about this level at all”, and the crashing worker held eight sections of the overworld.",
+        "fix": "Detection first, at five doors instead of one (<code>sectionsToVillage</code>, <code>setDirty</code> — every POI block placed or broken, <code>onSectionLoad</code>, <code>SectionStorage.getOrLoad</code> — every villager brain, and <code>PoiManager.tick</code>, checked <em>because it must pass</em>). Then a measurement chose the repair (next finding).",
+        "evidence": f"{ref(T, '6a')}, {ref(H3, '4n')}, {ref(H3, '4o')}. Until guarded, <code>-Dneoforge.tessera.parallel=false</code> was the only responsible setting for a server people play on.",
+    },
+    {
+        "id": "F15",
+        "title": "Five million accesses, none outside the claim — the measurement chose the repair",
+        "tags": ["concurrency", "measurement"],
+        "summary": "Argument said the merge radius makes POI contents already partitioned; a counter had to confirm it before a week of work was spent.",
+        "what": "POI distance propagates six vanilla sections (96 blocks); a region owns everything within 128 blocks of what it holds. So workers should collide on the <em>container</em>, not the <em>data</em>. Two villages 3 200 blocks apart on 451 mods, each with bell, 12 beds, 12 workstations, 12 villagers and 12 zombies: <strong>5 545 454 accesses to level-wide state from region workers, 0 outside the worker's claim</strong>. Ninety-five per cent of every POI check was a worker touching level-wide state — the steady state of any server with villagers.",
+        "fix": "The inbox was ruled out (nothing needs posting). The storage became concurrent, keeping vanilla's declared type: <code>SectionStorage.storage</code> → <code>ConcurrentLong2ObjectMap</code>; <code>dirty</code> → a monitor (its declared type is a concrete class); and the <code>DistanceTracker</code> → a monitor, because a concurrent container cannot fix a fixed-point computation over a levelled priority queue. Yes, that is a lock on an AI path — affordable because the hot path (5.5 M storage accesses) does not take it. The check changed meaning: an access to the worker's <em>own</em> section is a bounded exception being exercised and is counted; an access <em>outside</em> is a violation, because that is when a concurrent map stops being enough.",
+        "lesson": "The counter that proved the defect is now the counter that proves the repair's premise still holds. That is the difference between a fix and a fix with a witness. Performance was <em>not</em> attributable: the second run ran on already-generated terrain, so <code>parallelism</code> 1.20 → 1.71 and MSPT 9.7 → 7.2 are two different runs, not an A/B.",
+        "evidence": "A/B: level-wide violations 5 545 454 → 0; in-claim accesses 4 252 001; outside claim 0 → 0; ownership violations 0 of 27 970. " + ref(H3, '4q') + ".",
+    },
+    {
+        "id": "F16",
+        "title": "The other four structures — and two repairs that nothing exercised",
+        "tags": ["concurrency", "mistake", "method"],
+        "summary": "A list of what else was like PoiManager did not exist; one pass over the fields of <code>ServerLevel</code> produced one.",
+        "what": "<code>StructureCheck</code> is a cache that <em>writes on its read path</em> (nested <code>computeIfAbsent</code> on two level-wide maps, reached from cat AI and monster spawn rules) — and unlike POI there is no bounded propagation radius to argue safety from. <code>Raids</code> keeps a plain <code>HashMap</code> read by four villager behaviours. <code>LevelTicks</code> already had a check — <code>ensureOwnedByTickThread</code> — that asks whether the thread holds <em>any</em> region, which every worker does: <strong>a check that cannot fail</strong>, the <code>ensureOwned(Level)</code> mistake a second time. <code>GameEventDispatcher</code> and <code>EndDragonFight</code> were identified and <strong>left unrepaired and unmeasured</strong>.",
+        "fix": "Same method: a check that can fail, a concurrent container keeping vanilla's declared type, and a counter naming which of the two the safety rests on. Three things had to be closed in <code>StructureCheck</code>, not one: a concurrent outer map does not make an inner <code>computeIfAbsent</code> safe, and an atomic <code>compute</code> protects the slot, not the object in it (copy-on-write). And the wrapper broke the world in the first tick — <code>ConcurrentLong2LongMap</code> built iterators from a stream, which have no <code>remove</code>, while <code>LevelTicks.sortContainersToTick</code> removes as it walks: <code>UnsupportedOperationException: remove</code>. A container that replaces a vanilla one must support what vanilla did with it, and “it compiles” does not check that.",
+        "lesson": "Counters now record under the structure's own name. The first run with that breakdown listed five structures — <code>structure check cache</code> and <code>raid</code> were simply <em>absent</em>. Without it, the run would have read “5.7 million checks, zero violations, five structures clean” with two of three repairs entirely unexercised behind that sentence.",
+        "evidence": f"Repaired and exercised: PoiManager (5 538 915 accesses), LevelTicks (2 597). Repaired, not exercised: StructureCheck (needs fresh chunk generation), Raids (needs a player with Bad Omen). Not repaired: GameEventDispatcher, EndDragonFight. {ref(H3, '4p')}, {ref(H3, '4r')}.",
+    },
+    # ------------------------------------------------------------------------------------ measurement
+    {
+        "id": "F17",
+        "title": "Profile before optimising: five of eleven proposals had a false premise",
+        "tags": ["measurement", "method"],
+        "summary": "Nobody knew where a region tick's time went, so every argument about the rest was unfalsifiable.",
+        "what": "Eleven optimisations were proposed over two rounds. Five had premises that do not hold for 1.21.1 or this codebase: collision iteration already uses a cursor and does not box; chunk saving already goes through <code>IOWorker</code>; the entity index is already a primitive spatial hash (which Tessera had already regionised); the inbox “described as empty” had delivered 276 250 messages. <code>RegionTickProfiler</code> times the phase boundaries the tick already had — thread-local <code>long[]</code>, two <code>nanoTime</code> calls per phase per region per tick — and reports wall time and CPU time <em>apart, never summed</em>.",
+        "why": "First readings (ATM10, real player): standing still, three regions per barrier, <code>parallelism</code> 0.98; flying into new ground, <em>nothing dispatched at all for three minutes</em> (exploring gives one region with entities); two regions with load verified, 1.43. <code>parallelism = 1 + min/max</code>, so 1.43 means the regions were about 1 : 2.3 in size. <strong>The ceiling is region count and balance, not worker count.</strong>",
+        "lesson": "Thirteen proposals in all; four aimed at something real that was actually somewhere else — the twelfth (dispatcher overhead makes small servers slow) measured 12 µs per barrier, and the thirteenth (adaptive dispatcher) is F18. <strong>Verify the load before the measurement and again after it:</strong> a first two-region reading of 0.97 looked like proof dispatch was serial; the load never existed — sixty pigs summoned at y=200 fell and died.",
+        "evidence": f"{ref(H3, '4f')}, {ref(H3, '4j')}.",
+    },
+    {
+        "id": "F18",
+        "title": "The barrier was asleep: 14.7 ms for a 50 µs request",
+        "tags": ["measurement", "mistake"],
+        "summary": "The largest single finding of the performance work — and every earlier performance number was measured through it.",
+        "what": "Two candidates were instrumented for the unexplained 3–8 ms of every barrier (worker wake-up latency; work hidden outside the entity phase). Both were wrong and the instrument said so: queue wait 144.9 ms, hidden work 2.4 ms, barrier 35 393.1 ms. The cause was <code>LockSupport.parkNanos(50_000)</code>, which does not sleep for 50 µs — it returns when the host scheduler does. At the Windows default timer resolution that is the 15.6 ms quantum: <strong>14 730 µs per park, 294× the request, one park per barrier</strong>, against 641 µs of region work. Three identical runs measured 1 704, 11 359 and 14 730 µs, because timer resolution is global state other processes (a running Minecraft client, for one) raise and drop.",
+        "fix": "Spin-then-park: short <code>onSpinWait</code> bursts that return to the top of the barrier loop (so the chunk queue keeps being serviced — a wait of its own would bring the Aeronautics deadlock back), bounded, then park. <code>-Dneoforge.tessera.barrierSpinNanos=0</code> restores the old behaviour exactly, which makes A/B possible on one build. The first version of the diagnosing <code>verdict()</code> always crowned a winner — a detector obliged to produce one produces it from a field of losers; it now measures both candidates against the time they must explain and can answer <strong>NEITHER</strong>.",
+        "lesson": "The 1 ms spin budget was calibrated on the clean room and caught 1 barrier of 4 201 on ATM10, whose region tasks take 2 166 µs against 641 µs; a budget shorter than the work is worse than none. It now derives from the load (1.5× the smoothed slowest region task, clamped to [250 µs, 10 ms]): the same code chose 0.84 ms in the clean room and 3.06 ms on 451 mods. “A constant derived from a single measured world, shipped as though it described the engine.”",
+        "evidence": "A/B, one server, one world, load asserted equal first: barrier wall 35 352.7 → 2 772.6 ms (<strong>−92.2 %</strong> for 1.2 % of one core), parks 2 402 → 81, <code>parallelism</code> 0.09 → 1.07. This retired the adaptive dispatcher before it was built. " + ref(H3, '4l') + ". <strong>Caveat: largely a Windows result; Tessera has never run on Linux.</strong>",
+    },
+    {
+        "id": "F19",
+        "title": "What 0.61 meant, and a crossover that disappeared",
+        "tags": ["measurement"],
+        "summary": "One number containing two things.",
+        "what": "Two players 5 657 blocks apart measured <code>parallelism</code> 0.61 — below one — and the barrier also runs chunk tasks for blocked workers, so its wall time held work the ratio's numerator never saw. The barrier is now split into <em>pump</em> (work), <em>probe</em> (asked, nothing there), <em>idle</em> (waiting) and a named residual, with <code>dispatchParallelism</code> excluding the pump. Pumped tasks: 220 718, 58× the 3 831 that made the original figure unreadable, costing <strong>0.8 %</strong> of barrier wall time at 1.8 µs each — so 0.61 was genuine waiting, and the task <em>count</em> had never been a measure of its cost.",
+        "fix": "The first crossover measurement put break-even at about 5 ms of entity CPU per region; most of that was the park (F18). Re-measured: the lowest rung the harness can produce reads exactly 1.00 and everything above it gains — peak <strong>2.36</strong> against a ceiling of 3.0 with three regions. The curve is <em>not</em> monotonic (2.36 falls to 1.75) and nobody knows why; region imbalance is a suspect, and suspicion is not a finding. Entity CPU was flat from 296 to 302 µs while <code>parallelism</code> went 1.00 → 2.14, so the early rungs measure the number of regions holding entities, not work per region.",
+        "evidence": "50 minutes, 451 mods, one player carried 56 640 blocks through ungenerated ground, with a second populated region held on force-loaded ground: 65 893 barriers over 202 777 tasks; <code>parallelism</code> 1.84 vs <code>dispatchParallelism</code> 2.44, a third apart, because <strong>24.6 %</strong> of barrier time was chunk work for blocked workers. The adaptive budget converged on its own (spun 89 → 97 %).",
+    },
+    {
+        "id": "F20",
+        "title": "GC was measured for the first time — it is a pause problem, not a throughput problem",
+        "tags": ["measurement"],
+        "summary": "Three zero-allocation redesigns had been proposed against an absence of data.",
+        "what": "<code>-Xlog:gc*</code> on the two-village run: boot (loading 451 mods) 164 pauses, 1.41 % of wall time; steady state 11 pauses in 227 s, p50 16.3 ms, <strong>0.40 % of wall time</strong>. One pause matters: a single Full GC of <strong>770.8 ms</strong> — fifteen ticks lost — in both runs.",
+        "fix": "No code. The first thing to try is a collector/heap setting, measured against this baseline. A zero-allocation redesign would not have addressed a pause problem.",
+        "evidence": f"{ref(H3, '4q')}.",
+    },
+    {
+        "id": "F21",
+        "title": "Counters that measured the wrong thing",
+        "tags": ["measurement", "mistake", "method"],
+        "summary": "A recurring defect class: the number looked like an answer and was the answer to a different question.",
+        "what": "<strong>107 550 “entity ticks on unowned ground”</strong> read as the partition drifting from C2ME's chunks; one counter was fed by two unrelated situations and the whole figure was Lithium's positionless <code>&lt;lithium_sleeping&gt;</code> tickers. Split into <code>unownedTicks()</code> and <code>positionlessTickerTicks()</code> → 0 and 108 319. <code>recomputesLocal</code>/<code>Posted</code> counted <em>candidates handed to the filter</em>, not recomputes. The pump witness fired in the field (<code>160 585 samples against 220 718 tasks</code>) on a clean run because <code>/tessera profile reset</code> cleared one counter and not the other — a since-reset number against a since-boot one. The companion's <code>CallSiteVerifierTest</code> caught its author for the first time when a witness list kept by hand disagreed with the mixin's own; it now reads the mixin's source. Harness defects of the same family: <code>movement_probe</code> tested <code>max</code> instead of <code>min</code> and passed a run in which one of two players moved 3 blocks; <code>afk_voyage</code> reported 37 findings for one event (a level checked as if it were an event).",
+        "lesson": "Pair every counter with the counter that proves it means what its name says — <em>on the same clock</em>. A count is a level; an alarm is an event.",
+    },
+    {
+        "id": "F22",
+        "title": "Why a headless modpack run measures almost nothing — and how to make it",
+        "tags": ["measurement", "method"],
+        "summary": "Each of these produced a run that looked green and measured nothing.",
+        "what": "With no players, almost nothing is resident (a ring of probe fills: <code>0,0</code> works, ±64 blocks fails). <code>/forceload</code> registers tickets but barely materialises chunks — the cause is C2ME; with it removed, forceload works. LagShield throttles by player proximity (<code>beActivePlayerRange = 48</code>). The watchdog fires on chunk generation, not hangs. Parallel dispatch needs ≥2 regions with entities, so areas must be >256 blocks apart. Console <code>/fill</code> runs under the level-wide claim, which contains every region, so routing correctly keeps everything local — block updates must come from a block entity ticking under a narrowed claim, hence repeating command blocks (<code>enable-command-block=true</code> is required or they never fire). Chests are useless for this (<code>ChestBlock</code> has no server-side ticker). An entity that discards itself mid-tick takes the C2ME unload path: <code>summon minecraft:item … Age:5990s</code>. Falls kill herds unless <code>gamerule fallDamage false</code>.",
+        "lesson": "Never read a null result from this setup without a positive control proving the detector fires. A stimulus must include one that makes the <em>fixed</em> code path execute, and the engine should count it.",
+        "evidence": f"Harness: <a href=\"source.html?f=engine/scratchpad/soak.py\">scratchpad/soak.py</a>, <a href=\"source.html?f=engine/scratchpad/corridor.py\">corridor.py</a>, <a href=\"source.html?f=engine/scratchpad/crossover.py\">crossover.py</a> and the rest. Working recipe and the C2ME/LagShield/forceload findings: {ref(HC, '6')}.",
+    },
+    # ------------------------------------------------------------------------------------ method
+    {
+        "id": "F23",
+        "title": "One fact maintained in two places",
+        "tags": ["method"],
+        "summary": "The most repeated failure in the project, in six different clothes.",
+        "what": "(1) The inbox that was written to and never drained. (2) The partition that admitted ground on one predicate and released it on another. (3) The tracker index whose seeding used a different predicate from its oracle. (4) The spawn router with five exits, four of them counted. (5) The pump witness on a different clock from what it witnessed. (6) The verifier's witness list, kept by hand beside the mixin that defines it.",
+        "lesson": "When state is maintained from two places, the question is not <em>is each one right</em>. It is <em>are they the same predicate</em>. Prefer deleting the second place (F11 deleted <code>sectionsByPlayer</code>) over keeping two in sync.",
+    },
+    {
+        "id": "F24",
+        "title": "What we got wrong along the way",
+        "tags": ["mistake", "method"],
+        "summary": "Kept in the handover on purpose, because a handover that deletes what it once believed cannot show how it learned.",
+        "what": "A 1 ms spin constant calibrated on one world. Blaming the VPS crash on the barrier spin (the newest change) instead of waiting for the second crash file — it was <code>PoiManager</code>. A pump witness comparing different clocks. <code>verdict()</code> that always crowned a winner. A commit message saying a fix did not work when it did. A document section (§4a) that blamed counters that were zero while the real mechanism fired. A retry written for a path that can never fire. A shipped commit whose message named the risk it then realised. A scraper that reported 114 exceptions on a clean run because it read boot noise. A sandbox-sync script that deleted Minecraft's own <code>libraries/</code> along with the engine and then failed at mod sorting with <code>Mod ID: 'minecraft' … '[MISSING]'</code>, which reads like a mod conflict and is not one.",
+        "lesson": "Three working rules, earned: <strong>(1)</strong> decide the state's nature first; <strong>(2)</strong> write the test before trusting a server run, and check it fails against the old behaviour; <strong>(3)</strong> a green run with a silent detector is worth nothing. A checker must be able to lose.",
+        "evidence": f"{ref('HANDOVER_SESSION_2026-08-06', '7')} (German original), {ref(H3, '9')}.",
+    },
+    {
+        "id": "F25",
+        "title": "The multiplayer test returned no measurements, and found the worst bug",
+        "tags": ["measurement", "concurrency"],
+        "summary": "Both statements stand. As a measurement run it was a total loss; as a test it was a hit.",
+        "what": "The package was built to answer the question the project exists for — does Tessera scale with the number of separated activity centres? A colleague installed it on a 6-vCPU Windows Server with ATM10, three players, 16 GB heap on a 20 GB machine. The server crashed before anything could be recorded: no <code>parallelism</code>-over-players curve, no piston result, no Linux data point, no filled-in report. What came back was two crash reports, from which F14 was diagnosed.",
+        "lesson": "Do not conclude “such tests are worthless”, and do not conclude “the multiplayer numbers are in”. <strong>Nothing is in except one defect</strong> — which was worth more than the numbers would have been. The question is exactly as unanswered as before.",
+        "evidence": f"{ref('HANDOVER_SESSION_2026-08-06', '3')} (German original).",
+    },
+]

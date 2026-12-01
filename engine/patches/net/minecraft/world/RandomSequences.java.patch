@@ -1,0 +1,145 @@
+--- a/net/minecraft/world/RandomSequences.java
++++ b/net/minecraft/world/RandomSequences.java
+@@ -21,7 +_,21 @@
+     private int salt;
+     private boolean includeWorldSeed = true;
+     private boolean includeSequenceId = true;
+-    private final Map<ResourceLocation, RandomSequence> sequences = new Object2ObjectOpenHashMap<>();
++    // Neo: server engine - the one structure in the level that is neither partitioned nor lock-free,
++    // and the reasoning is worth having in front of whoever reads this next.
++    //
++    // A random sequence is *persistent*. It is SavedData: the position each sequence has reached is
++    // written to disk, precisely so that a loot table cannot be re-rolled by restarting the server.
++    // That single property rules out both of the engine's usual answers. Partitioning it by region
++    // would mean a sequence restarts, or forks, whenever the world is cut in two - which turns a
++    // region split into a way of re-rolling loot, and region splits are something a player can cause
++    // by walking. Deferring the writes to the level-wide phase is no better: a loot roll needs its
++    // number now, in the middle of the region tick that opened the chest.
++    //
++    // So the sharing stays, and it is arbitrated rather than removed. The map below is lock-free.
++    // The generator's own mutation is not - see DirtyMarkingRandomSource at the bottom of this file,
++    // where the deliberate exception lives and is bounded.
++    private final Map<ResourceLocation, RandomSequence> sequences = new java.util.concurrent.ConcurrentHashMap<>();
+ 
+     public static SavedData.Factory<RandomSequences> factory(long p_294688_) {
+         return new SavedData.Factory<>(
+@@ -113,6 +_,27 @@
+     }
+ 
+     class DirtyMarkingRandomSource implements RandomSource {
++        // Neo: server engine - the engine's one sanctioned lock, and the whole of it.
++        //
++        // Every method below draws from a XoroshiroRandomSource that all regions share, because the
++        // sequence it belongs to is persistent and therefore cannot be partitioned (see the field at
++        // the top of this file). Two regions opening chests of the same loot table in the same tick
++        // would otherwise advance one generator's state concurrently, which corrupts the stream and
++        // can hand two players the same roll.
++        //
++        // Why a lock here is not a retreat from the lock-free architecture:
++        //
++        //  - The monitor is the sequence's own generator, so contention is per sequence id. Regions
++        //    drawing from different sequences never meet.
++        //  - The critical section is a leaf call - a handful of shifts and adds inside fastutil-free
++        //    vanilla code. No mod code, no world access, no chunk load, nothing that can block or
++        //    call back out. One lock, held at one kind of moment, cannot participate in a cycle.
++        //  - It is not on the tick path. This is reached when loot is generated, not once per entity
++        //    per tick.
++        //
++        // The alternatives were considered and are worse: partitioning makes a region split a way to
++        // re-roll loot, and deferring the draw to the level-wide phase does not work because the
++        // caller needs the number in the middle of its own tick.
+         private final RandomSource random;
+ 
+         DirtyMarkingRandomSource(RandomSource p_295768_) {
+@@ -122,61 +_,81 @@
+         @Override
+         public RandomSource fork() {
+             RandomSequences.this.setDirty();
+-            return this.random.fork();
++            synchronized (this.random) {
++                return this.random.fork();
++            }
+         }
+ 
+         @Override
+         public PositionalRandomFactory forkPositional() {
+             RandomSequences.this.setDirty();
+-            return this.random.forkPositional();
++            synchronized (this.random) {
++                return this.random.forkPositional();
++            }
+         }
+ 
+         @Override
+         public void setSeed(long p_295551_) {
+             RandomSequences.this.setDirty();
+-            this.random.setSeed(p_295551_);
++            synchronized (this.random) {
++                this.random.setSeed(p_295551_);
++            }
+         }
+ 
+         @Override
+         public int nextInt() {
+             RandomSequences.this.setDirty();
+-            return this.random.nextInt();
++            synchronized (this.random) {
++                return this.random.nextInt();
++            }
+         }
+ 
+         @Override
+         public int nextInt(int p_294632_) {
+             RandomSequences.this.setDirty();
+-            return this.random.nextInt(p_294632_);
++            synchronized (this.random) {
++                return this.random.nextInt(p_294632_);
++            }
+         }
+ 
+         @Override
+         public long nextLong() {
+             RandomSequences.this.setDirty();
+-            return this.random.nextLong();
++            synchronized (this.random) {
++                return this.random.nextLong();
++            }
+         }
+ 
+         @Override
+         public boolean nextBoolean() {
+             RandomSequences.this.setDirty();
+-            return this.random.nextBoolean();
++            synchronized (this.random) {
++                return this.random.nextBoolean();
++            }
+         }
+ 
+         @Override
+         public float nextFloat() {
+             RandomSequences.this.setDirty();
+-            return this.random.nextFloat();
++            synchronized (this.random) {
++                return this.random.nextFloat();
++            }
+         }
+ 
+         @Override
+         public double nextDouble() {
+             RandomSequences.this.setDirty();
+-            return this.random.nextDouble();
++            synchronized (this.random) {
++                return this.random.nextDouble();
++            }
+         }
+ 
+         @Override
+         public double nextGaussian() {
+             RandomSequences.this.setDirty();
+-            return this.random.nextGaussian();
++            synchronized (this.random) {
++                return this.random.nextGaussian();
++            }
+         }
+ 
+         @Override

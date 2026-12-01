@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.epicskydex.server_engine_1_21_1_neoforge.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "com.epicskydex.server_engine_1_21_1_neoforge.compat.C2MECompatMixinPlugin",
+  "mixins": [
+    "compat.MixinC2MEChunkShortcut",
+    "compat.MixinC2MEEntityUnloadCatcher",
+    "verify.MixinCallSiteWitness"
+  ],
+  "client": [
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

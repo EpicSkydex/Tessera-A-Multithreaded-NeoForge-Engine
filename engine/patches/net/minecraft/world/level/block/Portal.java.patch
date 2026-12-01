@@ -1,0 +1,33 @@
+--- a/net/minecraft/world/level/block/Portal.java
++++ b/net/minecraft/world/level/block/Portal.java
+@@ -14,6 +_,30 @@
+     @Nullable
+     DimensionTransition getPortalDestination(ServerLevel p_350469_, Entity p_350401_, BlockPos p_350443_);
+ 
++    // Neo: server engine - which level this portal leads to, answerable without touching that level.
++    // getPortalDestination cannot serve this purpose: it locates and, if absent, builds the arrival
++    // portal, so asking it where the entity is going already mutates the destination. Returning null
++    // means "unknown", and the engine falls back to the synchronous vanilla path for that portal.
++    @Nullable
++    default net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> getTargetDimension(ServerLevel current) {
++        return null;
++    }
++
++    // Neo: server engine - everything the destination needs to know about the entry portal, reduced
++    // to plain values. Resolving a destination otherwise reads the source level for the portal's
++    // orientation and extent, and that read happens on the destination's thread once a transfer is
++    // routed through a region - a genuine cross-region access. Capturing it on the source side,
++    // where the caller owns that level, removes the need to reach back at all.
++    record EntryContext(net.minecraft.core.Direction.Axis axis, net.minecraft.world.phys.Vec3 relativePosition) {}
++
++    // The capture is consumed out-of-band rather than passed as a parameter: adding an overload to
++    // the resolution path moves its body, and mods inject into that body. Portals that do not
++    // implement this simply return null and keep resolving exactly as before.
++    @Nullable
++    default Portal.EntryContext captureEntry(ServerLevel source, Entity entity, BlockPos portalPos) {
++        return null;
++    }
++
+     default Portal.Transition getLocalTransition() {
+         return Portal.Transition.NONE;
+     }

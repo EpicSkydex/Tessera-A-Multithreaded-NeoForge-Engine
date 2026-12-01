@@ -1,0 +1,16 @@
+-Xms4G
+-Xmx6G
+
+# Ownership violations throw instead of being logged. Keep this on for Phase 3 —
+# the point of a play-test is to find one.
+-Dneoforge.tessera.ownership=STRICT
+
+# Region workers. Defaults to cores - 1, so 5 on the 6-core VPS.
+-Dneoforge.tessera.parallel=true
+
+# Runs the new watcher index beside vanilla and STOPS THE SERVER if they disagree.
+# A "Tracker shadow diverged" crash is the test working, not the server breaking.
+-Dneoforge.tessera.trackerShadow=true
+
+# Uncomment if the console shows escape codes instead of colour.
+# -Dneoforge.tessera.ansi=false

@@ -1,0 +1,62 @@
+{
+  "B": {
+    "regions": 12,
+    "entities_before": 189,
+    "entities_after": 189,
+    "barrier": {
+      "count": 3600,
+      "total_ms": 35917.8,
+      "mean_us": 9977,
+      "p50_us": 16384,
+      "p95_us": 16384
+    },
+    "barrierIdle": {
+      "count": 3651,
+      "total_ms": 32238.8,
+      "mean_us": 8830,
+      "p50_us": 16384,
+      "p95_us": 16384
+    },
+    "barrierSpin": {
+      "count": 3262643,
+      "total_ms": 3126.2,
+      "mean_us": 0,
+      "p50_us": 2,
+      "p95_us": 2
+    },
+    "regionTask": {
+      "count": 7200,
+      "total_ms": 18686.7,
+      "mean_us": 2595,
+      "p50_us": 4096,
+      "p95_us": 4096
+    },
+    "entities": {
+      "count": 7200,
+      "total_ms": 18682.7,
+      "mean_us": 2594,
+      "p50_us": 4096,
+      "p95_us": 4096
+    },
+    "queueWait": {
+      "count": 7200,
+      "total_ms": 195.7,
+      "mean_us": 27,
+      "p50_us": 32,
+      "p95_us": 64
+    },
+    "barrierPump": {
+      "count": 195,
+      "total_ms": 0.4,
+      "mean_us": 2,
+      "p50_us": 2,
+      "p95_us": 16
+    },
+    "parallelism": 0.52,
+    "dispatchParallelism": 0.52,
+    "spin_resolved": 1,
+    "barriers_counted": 4006,
+    "spin_budget_ms": 1.0,
+    "raw": "[Tessera] Tick profile\n phase              count   total ms   mean us    p50 us    p95 us    max us\n entities            7200    18682.7      2594    <=4096    <=4096     33215\n blockEntities      43200     5338.7       123     <=128     <=512      1476\n chunkWork          44443     4651.6       104     <=128     <=512      1149\n inboxDrain     never ran\n chunkWait         500492       22.8         0       <=2       <=2        13\n barrier             3600    35917.8      9977   <=16384   <=16384     40155\n barrierPump          195        0.4         2       <=2      <=16        11\n barrierProbe     3266294      193.6         0       <=2       <=2     17921\n barrierIdle         3651    32238.8      8830   <=16384   <=16384     32036\n barrierSpin      3262643     3126.2         0       <=2       <=2       312\n queueWait           7200      195.7        27      <=32      <=64       300\n regionTask          7200    18686.7      2595    <=4096    <=4096     33216\n dispatch            3600    35950.7      9986   <=16384   <=16384     40164\n barrier is: 0.4 ms work (pump) + 193.6 ms probing + 3126.2 ms spinning + 32238.8 ms parked + 358.8 ms submit/scan/drain\n barriers resolved by spinning: 1 of 4006 (0%; 4005 fell back to parking, budget 1.0 ms)\n queue wait: 195.7 ms (submit -> worker start)  hidden work: 4.0 ms (regionTask - entities)\n park: 8830 us mean for a 50 us request (176x overshoot, 3651 parks)\n verdict: NEITHER \u2014 queue wait and hidden work together explain 1% of the parked time. A 50 us park took 8830 us on average (176x). The barrier is sleeping through work that is already finished.\n parallelism: 0.52 (entity CPU / whole barrier - a lower bound, the barrier also works)\n dispatchParallelism: 0.52 (entity CPU / barrier minus pumping - this is the one to argue from)\n pumpShare: 0.0% (of barrier wall time spent loading chunks for blocked workers, 195 tasks)\n Barely above serial, and the barrier was not pumping: the workers really\n are idle while it holds. Optimising a phase below will not help.\n\n"
+  }
+}

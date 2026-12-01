@@ -1,0 +1,39 @@
+--- a/net/minecraft/world/level/entity/EntityTickList.java
++++ b/net/minecraft/world/level/entity/EntityTickList.java
+@@ -9,19 +_,32 @@
+ import net.minecraft.world.entity.Entity;
+ 
+ public class EntityTickList {
+-    private Int2ObjectMap<Entity> active = new Int2ObjectLinkedOpenHashMap<>();
+-    private Int2ObjectMap<Entity> passive = new Int2ObjectLinkedOpenHashMap<>();
++    // Neo: server engine - which entities tick, by id. The third member of the same family as the
++    // entity identity index and the tracking index, and the one that took longest to surface: an
++    // item entity that merges into a neighbour discards itself *during its own tick*, so under
++    // parallelism every region removes from this map at once. The observed failure was an
++    // ArrayIndexOutOfBounds inside the fastutil rehash, thrown out of ItemEntity.merge.
++    //
++    // Same reasoning as EntityLookup: keyed by id rather than by position, and contains() has to
++    // answer for the whole level, so this is made safe rather than partitioned. Lock-free, and
++    // ordered by id so iteration stays deterministic - which matters more here than elsewhere,
++    // because this is the list tick order is derived from.
++    //
++    // The active/passive swap below is vanilla's and stays. It exists so that adds during a forEach
++    // do not disturb the iteration, and this change does not touch it: forEach only ever runs
++    // level-wide, before any region worker is dispatched, so `iterated` is null for the whole
++    // parallel phase and the swap cannot race with the workers doing the removing.
++    private Int2ObjectMap<Entity> active = new net.neoforged.neoforge.tessera.state.ConcurrentInt2ObjectMap<>();
++    private Int2ObjectMap<Entity> passive = new net.neoforged.neoforge.tessera.state.ConcurrentInt2ObjectMap<>();
+     @Nullable
+     private Int2ObjectMap<Entity> iterated;
+ 
+     private void ensureActiveIsNotIterated() {
+         if (this.iterated == this.active) {
+             this.passive.clear();
+-
+             for (Entry<Entity> entry : Int2ObjectMaps.fastIterable(this.active)) {
+                 this.passive.put(entry.getIntKey(), entry.getValue());
+             }
+-
+             Int2ObjectMap<Entity> int2objectmap = this.active;
+             this.active = this.passive;
+             this.passive = int2objectmap;

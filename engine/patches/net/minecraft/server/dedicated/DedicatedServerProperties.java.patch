@@ -1,0 +1,23 @@
+--- a/net/minecraft/server/dedicated/DedicatedServerProperties.java
++++ b/net/minecraft/server/dedicated/DedicatedServerProperties.java
+@@ -45,7 +_,7 @@
+     static final Logger LOGGER = LogUtils.getLogger();
+     private static final Pattern SHA1 = Pattern.compile("^[a-fA-F0-9]{40}$");
+     private static final Splitter COMMA_SPLITTER = Splitter.on(',').trimResults();
+-    public final boolean onlineMode = this.get("online-mode", true);
++    public final boolean onlineMode = this.get("online-mode", !net.minecraft.SharedConstants.IS_RUNNING_IN_IDE);
+     public final boolean preventProxyConnections = this.get("prevent-proxy-connections", false);
+     public final String serverIp = this.get("server-ip", "");
+     public final boolean spawnAnimals = this.get("spawn-animals", true);
+@@ -103,6 +_,11 @@
+     private final DedicatedServerProperties.WorldDimensionData worldDimensionData;
+     public final WorldOptions worldOptions;
+     public boolean acceptsTransfers = this.get("accepts-transfers", false);
++    // Neo: server engine - operator-facing switches for the regionised engine. Added, never
++    // replacing an existing declaration, so no field changes shape and nothing reading this class
++    // through an accessor sees a different descriptor.
++    public final boolean regionDebugLogging = this.get("region-debug-logging", false);
++    public final boolean simpleConsole = this.get("simple-console", false);
+ 
+     public DedicatedServerProperties(Properties p_180926_) {
+         super(p_180926_);

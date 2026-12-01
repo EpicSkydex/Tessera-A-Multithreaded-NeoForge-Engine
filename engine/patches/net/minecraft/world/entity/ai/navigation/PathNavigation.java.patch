@@ -1,0 +1,46 @@
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -84,6 +_,7 @@
+             if (this.targetPos != null) {
+                 this.path = null;
+                 this.path = this.createPath(this.targetPos, this.reachRange);
++                net.neoforged.neoforge.tessera.ai.ActiveNavigations.pathChanged(this.level, this.mob, this); // Neo: server engine - path assignment
+                 this.timeLastRecompute = this.level.getGameTime();
+                 this.hasDelayedRecomputation = false;
+             }
+@@ -170,11 +_,13 @@
+     public boolean moveTo(@Nullable Path p_26537_, double p_26538_) {
+         if (p_26537_ == null) {
+             this.path = null;
++            net.neoforged.neoforge.tessera.ai.ActiveNavigations.pathChanged(this.level, this.mob, this); // Neo: server engine - path assignment
+             return false;
+         } else {
+             if (!p_26537_.sameAs(this.path)) {
+                 this.path = p_26537_;
+             }
++            net.neoforged.neoforge.tessera.ai.ActiveNavigations.pathChanged(this.level, this.mob, this); // Neo: server engine - path assignment
+ 
+             if (this.isDone()) {
+                 return false;
+@@ -232,10 +_,10 @@
+         Vec3 vec3 = this.getTempMobPos();
+         this.maxDistanceToWaypoint = this.mob.getBbWidth() > 0.75F ? this.mob.getBbWidth() / 2.0F : 0.75F - this.mob.getBbWidth() / 2.0F;
+         Vec3i vec3i = this.path.getNextNodePos();
+-        double d0 = Math.abs(this.mob.getX() - ((double)vec3i.getX() + 0.5));
++        double d0 = Math.abs(this.mob.getX() - ((double)vec3i.getX() + ((int)(this.mob.getBbWidth() + 1)) / 2D)); //Forge: Fix MC-94054. The casting to int must match what is done in Path#getEntityPosAtNode
+         double d1 = Math.abs(this.mob.getY() - (double)vec3i.getY());
+-        double d2 = Math.abs(this.mob.getZ() - ((double)vec3i.getZ() + 0.5));
+-        boolean flag = d0 < (double)this.maxDistanceToWaypoint && d2 < (double)this.maxDistanceToWaypoint && d1 < 1.0;
++        double d2 = Math.abs(this.mob.getZ() - ((double)vec3i.getZ() + ((int)(this.mob.getBbWidth() + 1)) / 2D)); //Forge: Fix MC-94054. The casting to int must match what is done in Path#getEntityPosAtNode
++        boolean flag = d0 <= (double)this.maxDistanceToWaypoint && d2 <= (double)this.maxDistanceToWaypoint && d1 < 1.0D; //Forge: Fix MC-94054
+         if (flag || this.canCutCorner(this.path.getNextNode().type) && this.shouldTargetNextNodeInDirection(vec3)) {
+             this.path.advance();
+         }
+@@ -327,6 +_,7 @@
+ 
+     public void stop() {
+         this.path = null;
++        net.neoforged.neoforge.tessera.ai.ActiveNavigations.pathChanged(this.level, this.mob, this); // Neo: server engine - path assignment
+     }
+ 
+     protected abstract Vec3 getTempMobPos();

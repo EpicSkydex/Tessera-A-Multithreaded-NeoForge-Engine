@@ -1,0 +1,81 @@
+0bd5fd2a4|2026-07-28|Regionised server engine: ownership model, region tick loop, stage 1 parallelism
+34a288794|2026-07-28|Partition the entity section index per region; add region-lifetime state migration
+b28aa0cb3|2026-07-28|Slice 14a: confine tick-local level bookkeeping to the thread using it
+febeccbd8|2026-07-28|Slice 14.5: make the level-wide entity indices safe under parallel ticking
+4fb33eb56|2026-07-28|Slice 14b: partition the pathfinding cache and the scheduled-tick tie-breaker
+8b1438f2e|2026-07-28|Slice 14c: one random stream per region, and a per-region block-position counter
+2f5fdcf38|2026-07-28|Slice 14d: one block-event queue per region, with real migration
+fd8f013b6|2026-07-28|Slice 14e: make the persistent random sequences safe, with the engine's one lock
+31bdf7911|2026-07-28|Restore every vanilla field descriptor, and add the test that should have caught it
+f1342a5a6|2026-07-28|Rewrite the handover for the modpack phase
+02099efc7|2026-07-29|Phase 5: teach C2ME's thread assertions about region claims
+e65e7f686|2026-07-29|Record that the load-run harness was reverted
+434a4f133|2026-07-29|Split the unowned-tick counter, which was measuring two different things
+0ccaa6acc|2026-07-29|Assert the player-list barrier, and give operators two switches
+1b41ae7aa|2026-07-29|Name the payloads that run off the server thread, instead of forcing them onto it
+ba447ae95|2026-07-29|Bound the player dimension change, and give the server GUI operator controls
+22ed40dab|2026-07-29|Break the large-region report down by what the entities actually are
+5ab21cc95|2026-07-29|Document the engine for mod authors
+d95e9abd7|2026-07-29|Report the number vanilla's mob cap is actually computed from
+c7e59229f|2026-07-29|Fix the self-deadlock in the chunk executor's task guard
+ebcb8c568|2026-07-30|Make the region barrier wait by working, not by parking
+a70b647ea|2026-07-30|Handover: the architecture, the proofs, and the optimizer problem
+14d1a6dd5|2026-07-30|Expose the ownership counters the live monitor reports
+6ad8f2bdd|2026-07-30|Design: assimilate active navigations, and route the recompute by owner
+c9870e77a|2026-07-30|Assimilate active navigations, and route path recomputes to the owning region
+7610f1f6e|2026-07-30|Drain sectioned region inboxes, and stop posting recomputes nobody will run
+47acf9ac3|2026-07-30|VMP step 1: the position-keyed watcher index, and its migration
+ac5b72385|2026-07-30|VMP step 2: run the tracker index beside vanilla and stop the server if they disagree
+39acba728|2026-07-30|Tessera: rename the engine, and give it a console of its own
+0cb2ac626|2026-07-30|Keep sendBlockUpdated iterating a Set, because a shipped mod injects on that instruction
+053653e67|2026-07-30|Phase 3 handover, and an isolated sandbox for ATM10
+b2b3af6c0|2026-07-31|Route a spawn landing outside its claim to the region that owns the ground
+a27fb788a|2026-07-31|Stop the sandbox sync from deleting Minecraft along with the engine
+700c04c27|2026-07-31|Write down what three ATM10 runs measured, including the two things that were wrong
+da823ce05|2026-07-31|Stop the watcher index losing ground that loads underneath a watcher
+30be7cc52|2026-07-31|Keep the null-uuid contract that swapping EntityLookup's map silently dropped
+6c329ab43|2026-07-31|Let seeding tell the feeder what it seeded, or the watcher can never be dropped
+19966790b|2026-07-31|Record the run where the tracker shadow finally compared something
+af92e19ba|2026-08-01|Give the watcher index a reverse map, and delete the second source of truth
+c77b9f2ec|2026-08-01|Seed from the same predicate the comparison uses, not a cheaper one beside it
+bf5a3a51d|2026-08-01|Count sections in and out, because only one of those numbers was ever visible
+1eb08cc02|2026-08-01|Add an unload backstop at processUnloads - which did not fix it, and that matters
+d5cc7b362|2026-08-01|The unload backstop does work - the previous commit message was wrong
+f5b495c95|2026-08-01|Handover: the partition leak, the tracker's three defects, and the soak numbers
+0523e1134|2026-08-01|Membership is one predicate: admit and release both on full status
+7e683c878|2026-08-01|Do not follow the ticker list onto ground the world has released
+6189ffd04|2026-08-02|Count placeless tickers where they are recognised, not where they are ticked
+b1b8ab9f6|2026-08-02|Handover: the corridor result, on the build that carries every fix
+1c29d3700|2026-08-02|Handover: name the build the numbers in it came from
+784266461|2026-08-02|Soak the corridor: 400 cycles, and a scrape that only reads its own run
+13127348d|2026-08-02|Count the spawn exit that counted nothing, and correct what §4a blamed
+553296b01|2026-08-02|Profile the region tick, because every optimisation so far was an argument
+0b54f3ac0|2026-08-02|Handover: the profiler's first readings, and how three of them were wrong
+262795865|2026-08-02|Time the chunk wait, at the scope that already existed
+a26664e99|2026-08-02|Handover: the addEntity violations are the delivery path, not what §4a blamed
+778056c9f|2026-08-02|Attribute the addEntity violations, and delete the retry that could not fire
+b78a3dfff|2026-08-05|Count the delivery that arrives somewhere else, and stop guessing at the rest
+fecf9117c|2026-08-05|Point the harness at a server explicitly, and write down the clean-room setup
+1b6ab5eb5|2026-08-05|Handover: name the build again
+7f90bb89a|2026-08-05|Two players: the shadow holds, and parallelism comes out below one
+324e1af4c|2026-08-05|TESSERA.md, and where this session ended
+8d79c93ab|2026-08-05|Handover: name the build
+75f7fdbbc|2026-08-06|Split the barrier's waiting from its working
+f254b29e1|2026-08-06|The pump witness was on a different clock from what it witnessed
+d13388a5f|2026-08-06|Document the barrier split, the crossover, and one correction
+60c8bd269|2026-08-06|Time the queue, and the work the entity phase never saw
+33be67005|2026-08-06|The verdict had to be able to say neither, and then it did
+08483f75d|2026-08-06|Spin before parking, and the barrier stops sleeping through finished work
+7f31609a2|2026-08-06|Document the sleep, and retire the dispatcher that was never built
+253d7c71d|2026-08-06|The spin budget comes from the load, because the constant came from one world
+87efa7ba3|2026-08-06|Record what ATM10 said about the clean room's number
+b74016879|2026-08-06|Fifty minutes on 451 mods, and the barrier split finally matters
+2ee6696d2|2026-08-06|The violation attributed itself, and to a third mechanism
+db178b946|2026-08-06|PoiManager races under two regions, and nothing was watching it
+a74dd818c|2026-08-06|Session handover, so the next chat starts where this one stopped
+428976e5d|2026-08-06|Handover: the prompt, the first five minutes, and where to start on PoiManager
+345dbe158|2026-08-06|Say plainly that fixing PoiManager is the job, and that the test returned no numbers
+f36f1f2e1|2026-08-06|Classify the POI violations against the claim, and name the other four
+3cfe20a2f|2026-08-06|Repair PoiManager, and let the measurement choose how
+a876e6685|2026-08-07|Repair the other three, and let the counter name which one it saw
+fc6d2c43c|2026-08-07|The breakdown caught two repairs that nothing had exercised

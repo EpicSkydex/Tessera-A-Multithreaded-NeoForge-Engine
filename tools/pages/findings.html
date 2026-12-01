@@ -1,0 +1,17 @@
+title: Findings
+desc: Twenty-five findings from building and stress-testing Tessera — what happened, why it mattered, what was done, and the lesson — from silent optimizer bypasses to a barrier that slept 14.7 ms.
+---
+<p class="kicker">What we learned</p>
+<h1>Findings</h1>
+<p class="lede">Twenty-five things this project found out, in the order a reader needs them rather than the order they happened (that is the <a href="timeline.html">timeline</a>). Each says what happened, why it mattered, what was done, and what to take away.</p>
+
+<div class="callout warn"><span class="title">How much to trust this page</span>
+It is a synthesis of the project's own handover documents and commit history. Quotes and numbers are taken from those documents; each finding links the section it comes from, and the originals are on the <a href="docs.html">Documents</a> page. The project was never independently audited, and several “findings” are explicitly hypotheses that were never confirmed — those are called out as such.</div>
+
+<div class="prose">
+<h2 id="patterns">The pattern behind most of them</h2>
+<p>If you read only one paragraph: <strong>almost every expensive mistake here was a number that looked like success and measured something else.</strong> A counter read zero because a mod had replaced the code that fed it. A million messages were “posted” and none read. “0 violations in 36 million checks” was true and said nothing about the structure that was actually racing. A parallelism of 0.61 was a hidden sleep. A conclusion about spawning was aimed at a distance (163 blocks) that could never be reached.</p>
+<p>The project's answer, found the hard way and applied as it went, was a small set of habits: pair every counter with the counter that proves it means what its name says (<em>on the same clock</em>); write the test before trusting a server run and watch it fail against the old behaviour; verify that the load existed before <em>and</em> after a measurement; make every checker able to say “neither”; and deal with state according to what it <em>is</em> before writing any code.</p>
+</div>
+
+{{findings}}

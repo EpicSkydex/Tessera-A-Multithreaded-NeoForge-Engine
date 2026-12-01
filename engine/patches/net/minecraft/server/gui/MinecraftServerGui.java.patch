@@ -1,0 +1,137 @@
+--- a/net/minecraft/server/gui/MinecraftServerGui.java
++++ b/net/minecraft/server/gui/MinecraftServerGui.java
+@@ -77,11 +_,113 @@
+         try {
+             this.add(this.buildChatPanel(), "Center");
+             this.add(this.buildInfoPanel(), "West");
++            this.add(this.buildControlPanel(), "North"); // Neo: server engine - operator controls
+         } catch (Exception exception) {
+             LOGGER.error("Couldn't build server GUI", (Throwable)exception);
+         }
+     }
+ 
++    // Neo: server engine - operator control panel.
++    //
++    // One button is deliberately dead, and it is worth saying why rather than quietly leaving it
++    // out: "Start" cannot work. This window is a component of the server process, so a stopped
++    // server has no window to press it in. Restarting is therefore the launch script's job, which
++    // is what Reboot below delegates to. A button that cannot do what its label says is worse than
++    // no button, so it is present, disabled, and explains itself on hover.
++
++    /** Exit code asking the launch script to start the server again. */
++    public static final int REBOOT_EXIT_CODE = 66;
++
++    private javax.swing.JComponent buildControlPanel() {
++        javax.swing.JToolBar toolbar = new javax.swing.JToolBar();
++        toolbar.setFloatable(false);
++        toolbar.setRollover(true);
++
++        javax.swing.JButton start = this.controlButton("Start", "The server process is this window, so it cannot start itself — use run.bat", null);
++        start.setEnabled(false);
++        toolbar.add(start);
++
++        toolbar.add(this.controlButton("Stop", "Save and shut down cleanly", () -> this.shutdown(false)));
++        toolbar.add(this.controlButton("Reboot", "Shut down cleanly, then exit " + REBOOT_EXIT_CODE + " so the launch script starts a new server", () -> {
++            if (this.confirm("Reboot", "Shut down cleanly and start again?\n\nThe launch script must be the loop variant for this to come back up.")) {
++                this.shutdown(true);
++            }
++        }));
++        toolbar.add(this.controlButton("Forcekill", "Kill the JVM immediately — the world is NOT saved", () -> {
++            if (this.confirm("Forcekill", "Kill the process immediately?\n\nThe world will not be saved and unsaved chunks are lost.\nUse Stop unless the server is unresponsive.")) {
++                LOGGER.warn("Forcekill requested from the server GUI; halting without saving");
++                Runtime.getRuntime().halt(1);
++            }
++        }));
++
++        toolbar.addSeparator();
++        toolbar.add(this.controlButton("Open Logs", "Open the logs folder", () -> this.openFolder("logs")));
++        toolbar.add(this.controlButton("Open Crash Reports", "Open the crash-reports folder", () -> this.openFolder("crash-reports")));
++
++        return toolbar;
++    }
++
++    private javax.swing.JButton controlButton(String label, String tooltip, @org.jetbrains.annotations.Nullable Runnable action) {
++        javax.swing.JButton button = new javax.swing.JButton(label);
++        button.setToolTipText(tooltip);
++        button.setFocusable(false);
++        if (action != null) {
++            button.addActionListener(p_tessera_ -> action.run());
++        }
++
++        return button;
++    }
++
++    private boolean confirm(String title, String message) {
++        return javax.swing.JOptionPane.showConfirmDialog(this, message, title, javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE) == javax.swing.JOptionPane.YES_OPTION;
++    }
++
++    /**
++     * Stops the server off the event thread, so the window keeps repainting while the world saves
++     * instead of appearing hung — a save with a large world takes seconds, and a frozen window is
++     * what makes an operator reach for the process killer.
++     */
++    private void shutdown(boolean reboot) {
++        if (this.isClosing.getAndSet(true)) {
++            return;
++        }
++
++        if (javax.swing.SwingUtilities.getWindowAncestor(this) instanceof JFrame frame) {
++            frame.setTitle(SHUTDOWN_TITLE);
++        }
++
++        Thread thread = new Thread(() -> {
++            this.server.halt(true);
++            this.runFinalizers();
++            if (reboot) {
++                LOGGER.info("Reboot requested from the server GUI; exiting {} for the launch script", REBOOT_EXIT_CODE);
++                System.exit(REBOOT_EXIT_CODE);
++            }
++        }, "tessera-gui-shutdown");
++        thread.setDaemon(false);
++        thread.start();
++    }
++
++    private void openFolder(String name) {
++        java.io.File folder = new java.io.File(name);
++        try {
++            if (!folder.isDirectory() && !folder.mkdirs()) {
++                javax.swing.JOptionPane.showMessageDialog(this, "No " + name + " folder yet.", "Open " + name, javax.swing.JOptionPane.INFORMATION_MESSAGE);
++                return;
++            }
++
++            if (!java.awt.Desktop.isDesktopSupported() || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
++                javax.swing.JOptionPane.showMessageDialog(this, folder.getAbsolutePath(), "Open " + name, javax.swing.JOptionPane.INFORMATION_MESSAGE);
++                return;
++            }
++
++            java.awt.Desktop.getDesktop().open(folder);
++        } catch (Exception exception) {
++            LOGGER.error("Couldn't open {}", folder.getAbsolutePath(), exception);
++            javax.swing.JOptionPane.showMessageDialog(this, folder.getAbsolutePath(), "Open " + name, javax.swing.JOptionPane.INFORMATION_MESSAGE);
++        }
++    }
++
+     public void addFinalizer(Runnable p_139910_) {
+         this.finalizers.add(p_139910_);
+     }
+@@ -137,8 +_,10 @@
+         return jpanel;
+     }
+ 
++    private java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+     public void start() {
+         this.logAppenderThread.start();
++        latch.countDown();
+     }
+ 
+     public void close() {
+@@ -152,6 +_,9 @@
+     }
+ 
+     public void print(JTextArea p_139915_, JScrollPane p_139916_, String p_139917_) {
++        try {
++            latch.await();
++        } catch (InterruptedException e){} //Prevent logging until after constructor has ended.
+         if (!SwingUtilities.isEventDispatchThread()) {
+             SwingUtilities.invokeLater(() -> this.print(p_139915_, p_139916_, p_139917_));
+         } else {

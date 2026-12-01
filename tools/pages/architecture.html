@@ -1,0 +1,121 @@
+title: Architecture
+desc: How Tessera partitions a Minecraft world into regions owned by one thread each: sections, the merge radius, claims, the tick barrier, inboxes, entity transfer and the state taxonomy.
+---
+<p class="kicker">Design</p>
+<h1>Architecture</h1>
+<p class="lede">One idea, applied without exceptions that are not written down: <strong>a region owns its ground, and exactly one thread may touch it.</strong> Everything below follows from that.</p>
+
+<div class="callout warn"><span class="title">Status of everything on this page</span>
+This describes the design and what the code does. “Stage 0” of a staged rollout is implemented: ownership is enforced and instrumented and parallel ticking works, but the shutdown summaries, not the design, are the evidence — see <a href="measurements.html">Measurements</a> for what is and is not proven. Not fully playable yet.</div>
+
+<div class="prose">
+<h2 id="partition">1. The partition</h2>
+<p>The atom of ownership is a <strong>section</strong>: 8×8 chunks, 128×128 blocks ({{src:region/RegionSections.java}}: <code>SHIFT = 3</code>, so <code>section = chunk &gt;&gt; 3</code>). A <strong>region</strong> is a connected component of loaded sections, where “connected” is generous: <code>MERGE_RADIUS = 1</code>, so any two sections whose coordinates differ by at most one on both axes — diagonals included — belong to the same region. {{src:region/ThreadedRegionizer.java}} maintains that invariant as chunks load and unload, and can check it (<code>verifyInvariants</code>).</p>
+<p>Why such a generous rule: an entity near a section edge reads blocks, targets mobs and sets off explosions in the neighbouring section constantly. Guaranteeing that neighbours share an owner turns “do not touch other regions” from a rule entities would violate continuously into one they satisfy without knowing it exists.</p>
+<p><strong>The price is deliberate:</strong> regions grow to swallow whatever is connected. A sprawling factory, a long rail network, one player's whole loaded surroundings — one thread. A design that split them would be faster right up until it corrupted them. Try it:</p>
+</div>
+
+<div class="playground" id="pg" aria-label="Region partition playground">
+  <div class="pg-toolbar">
+    <button class="btn" data-preset="player">One player</button>
+    <button class="btn" data-preset="two">Two players, far apart</button>
+    <button class="btn" data-preset="factory">A long factory</button>
+    <button class="btn" data-preset="gap">One-section gap</button>
+    <button class="btn" data-preset="clear">Clear</button>
+    <span class="muted small">Click tiles to load / unload a section.</span>
+  </div>
+  <div class="pg-grid" id="pg-grid" role="grid"></div>
+  <div class="pg-readout">
+    <div><b id="pg-sections">0</b><span>loaded sections</span></div>
+    <div><b id="pg-regions">0</b><span>regions (threads that can run at once)</span></div>
+    <div><b id="pg-largest">0</b><span>largest region (serial cost)</span></div>
+    <div><b id="pg-verdict">—</b><span>parallel dispatch this tick?</span></div>
+  </div>
+</div>
+<p class="muted small">Same rule as <code>ThreadedRegionizer</code>: regions are the 8-connected components of loaded sections. Regions here are assumed to hold ticking entities; dispatch needs at least two such regions. A one-section gap is enough to keep two areas apart; adjacent or diagonal tiles merge. Measured peak with three regions: 2.36×, ceiling 3.0.</p>
+
+<div class="prose">
+<h2 id="claims">2. Claims: the thread is the credential</h2>
+<p>A thread may touch world state if and only if it <strong>is</strong> a <code>TickThread</code> ({{src:thread/TickThread.java}}) <strong>and</strong> holds a claim ({{src:thread/RegionContext.java}}, {{src:region/Region.java}}) covering what it touches. There is no flag to set and no way to declare yourself safe — a thread you create, a netty handler or a <code>CompletableFuture</code> callback is not a tick thread and cannot acquire a claim.</p>
+<p>Claims nest <strong>by containment only</strong>: <code>global ⊃ level-wide ⊃ sectioned</code>. The server thread holds the global claim outside level ticks, narrows to a level while it ticks, and narrows again to a region while that region's entities and block entities tick. <em>Narrowing is always legal; widening never is</em> — holding two disjoint exclusive claims is exactly the state the model exists to make impossible.</p>
+
+<h3>The assertion</h3>
+<p><code>Tessera.ensureOwned(level, pos)</code> ({{src:Tessera.java}}) sits where world state is entered and asks one question: <em>does the calling thread own the region covering what it is about to touch?</em> Policy is chosen with <code>-Dneoforge.tessera.ownership=OFF|LOG|STRICT</code>; <code>LOG</code> counts and reports each distinct call site, <code>STRICT</code> throws on the first. <strong>Every check is counted, passing or not</strong> — zero violations out of zero checks and zero out of millions look identical in a log, and only one of them is a result.</p>
+<p>The check has limits that were learned the hard way: it guards <em>block writes</em>, not level-wide bookkeeping, and its position-less overload only asks whether the claim is about this level at all. See <a href="findings.html#f14">F14</a> and <a href="findings.html#f16">F16</a>.</p>
+
+<h2 id="tick">3. How a tick runs</h2>
+<ol>
+  <li><code>MinecraftServer.tickChildren</code> still iterates levels <strong>sequentially</strong>; while one level ticks, no thread is inside any other. Two of the bounded exceptions below rely on this.</li>
+  <li>{{src:tick/RegionTickLoop.java}} buckets entities and block-entity tickers by owning region. Ownership of an entity comes from <code>ThreadedRegionizer.adopt</code>, which never returns null.</li>
+  <li>If parallel ticking is enabled <em>and at least two regions hold ticking entities</em>, the buckets go to a worker pool ({{src:tick/RegionTickScheduler.java}}; <code>tessera-region-N</code> threads, default cores − 1). Otherwise regions tick one after another on the server thread. Block-entity tickers are bucketed but ticked sequentially; only entities are dispatched.</li>
+  <li><strong>The barrier:</strong> the tick does not advance until every region task has finished. Level-wide phases (world border, weather, chunk tick, saving) then run with no region in flight. Independent region clocks — Folia's “stage 2” — are deliberately not implemented: under a barrier an ownership mistake is confined to one tick with every participant still on the stack, which is what makes this stage analysable.</li>
+  <li>A region task that throws <strong>fails the barrier</strong>. Never swallow it: a race that surfaces as an exception has usually already left something inconsistent.</li>
+</ol>
+
+<h3>The barrier waits by working — and no longer sleeps</h3>
+<p>A worker reading a chunk its region does not own cannot answer it (the chunk system belongs to the server thread), so it hands the request over and blocks. If the server thread were parked waiting for that worker, that is a deadlock. So the barrier submits the batch and <em>services the chunk queue while it is in flight</em>, parking only when nothing is runnable ({{src:tick/RegionTickScheduler.java}}). Later it was found that the park itself returned after the host scheduler's quantum (14.7 ms on Windows) instead of 50 µs; the barrier now spins in short bursts that return to its own loop, with a budget derived from the slowest recent region task, before parking ({{finding:F18}}).</p>
+
+<h2 id="cross">4. Crossing a border</h2>
+<p>Inside one tick a region owns its ground and nothing else. Reaching into another region synchronously is the one operation the model forbids, because it cannot be made safe by ordering. So:</p>
+<ul>
+  <li><strong>Same level, another region:</strong> <code>Region.inbox().post(runnable)</code> ({{src:region/RegionInbox.java}}) runs it on the owner's thread at the start of its next tick, right after the claim is taken and before the region does any of its own work.</li>
+  <li><strong>Another level:</strong> {{src:transfer/EntityTransfer.java}} — remove from the source region now, materialise in the destination on its own tick; see <a href="findings.html#f03">F03</a>. A dimension change is therefore no longer instantaneous (same property as Folia).</li>
+  <li><strong>A spawn landing outside the caller's claim:</strong> {{src:spawn/SpawnRouter.java}} posts it to whoever owns the ground.</li>
+  <li><strong>Path recomputes caused by a block change:</strong> {{src:ai/ActiveNavigations.java}} routes to the owning region, pre-filtered by the sender because the effect radius (~32 blocks) is smaller than the gap between regions (≥128).</li>
+</ul>
+<p>Deliberately refused, falling back to vanilla's synchronous path: vehicles and passengers (the protocol does not move a stack atomically) and players (<code>EntityType.PLAYER</code> is built with <code>createNothing</code>, so the copy is null and a fresh <code>ServerPlayer</code> would have no connection).</p>
+
+<h2 id="state">5. What kind of state is it?</h2>
+<p>Besides world state, the engine has its own level-wide bookkeeping. The mechanism is chosen by what the state <em>is</em>:</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Nature</th><th>Mechanism</th><th>Members</th></tr></thead>
+<tbody>
+<tr><td>tick-local (empty between calls)</td><td>per-thread {{src:region/RegionizedData.java}}</td><td>neighbour updater, block-snapshot capture, pending block-entity tickers, <code>isUpdatingNavigations</code></td></tr>
+<tr><td>region-lifetime, position-keyed</td><td>{{src:region/RegionizedState.java}} + real migration on merge, split and retire</td><td>block events, entity section index, watcher index</td></tr>
+<tr><td>— of those, caches</td><td>migration = discard</td><td><code>PathTypeCache</code></td></tr>
+<tr><td>— of those, placeless</td><td>migration = deliberate no-op, written down</td><td>per-region RNG, sub-tick counter</td></tr>
+<tr><td>identity-keyed (id / uuid)</td><td>stays shared, made <strong>lock-free</strong> (<code>ConcurrentHashMap</code>; skip-list where vanilla used a linked map, to stay ordered)</td><td><code>EntityLookup</code>, <code>ChunkMap.entityMap</code>, <code>EntityTickList</code>, <code>knownUuids</code>, <code>navigatingMobs</code>, <code>dragonParts</code></td></tr>
+<tr><td>persistent (<code>SavedData</code>)</td><td>stays shared, one bounded lock on the sequence's own generator, off the tick path</td><td><code>RandomSequences</code></td></tr>
+<tr><td>level-wide container, position-keyed contents (found later)</td><td>concurrent container, plus a check that every access is to the caller's own ground; monitors where a fixed-point algorithm runs</td><td>POI storage and distance graph, <code>StructureCheck</code>, <code>Raids</code>, <code>LevelTicks</code></td></tr>
+</tbody></table></div>
+<p>The unpatched helpers live in the <code>state/</code> package: {{src:state/ConcurrentLong2ObjectMap.java}}, {{src:state/ConcurrentInt2ObjectMap.java}}, {{src:state/RegionizedBlockEvents.java}}, {{src:state/RegionizedLevelRandom.java}}, {{src:state/CapturedBlockSnapshotList.java}}, …</p>
+
+<h3>Bounded exceptions — stated, counted, never hidden</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Exception</th><th>Why it cannot be removed</th><th>Guarded by</th></tr></thead>
+<tbody>
+<tr><td>Player dimension change</td><td>a player cannot be copied</td><td>benign only because levels tick sequentially; reported as a violation if driven from a worker</td></tr>
+<tr><td>Blocking chunk wait</td><td>the alternative is a deadlock</td><td>scoped (<code>enterChunkWait</code>), counted; opportunistic drains still refused</td></tr>
+<tr><td><code>RandomSequences</code></td><td>persisted; partitioning lets a split re-roll loot</td><td>one lock, off the tick path</td></tr>
+<tr><td><code>ChunkMap.TrackedEntity.seenBy</code> <span class="tag mid">weak</span></td><td>plain identity set, level-wide</td><td><em>nothing</em> — safe only because the barrier keeps level-wide phases exclusive. The region-owned tracker index ({{src:tracking/RegionizedTrackerIndex.java}}) and its shadow ({{src:tracking/TrackerShadow.java}}) are the replacement</td></tr>
+<tr><td>POI graph &amp; co. <span class="tag no">found late</span></td><td>level-wide structures reachable from mob AI</td><td>five-door check, concurrent containers, per-structure counters</td></tr>
+</tbody></table></div>
+
+<h2 id="shadow">6. Shadow mode</h2>
+<p><code>-Dneoforge.tessera.trackerShadow=true</code> runs the region-owned entity-tracking index beside vanilla's and <strong>stops the server the moment they disagree</strong>, naming the section and the player. A wrong answer there is a player who silently stops being told about entities — no crash, no log, a bug report a week later. Shadow mode turns that into a crash at the tick that caused it. Vanilla stays authoritative; the invariant checked is <code>player P in index[S] ⇔ P's tracking view contains a chunk of S</code>. It exists to be run deliberately.</p>
+
+<h2 id="layout">7. Where the code lives</h2>
+<p>The engine <em>is</em> NeoForge — a fork, not a mod. To keep upstream rebases cheap the logic sits in the <strong>unpatched</strong> root source directory ({{stat:engine_files}} files, {{stat:engine_lines}} lines under <code>net.neoforged.neoforge.tessera</code>) and only call sites go into patches to Minecraft ({{stat:patch_files}} patch files, {{stat:patch_lines}} lines). A companion <em>mod</em> exists only because three things need a mixin, and NeoForge itself does not use them: the bytecode verifier, the optimizer guard and the C2ME shims. It registers nothing — no block, item or data component — so a vanilla client can still join.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Package</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td><code>tessera/</code></td><td>{{src:Tessera.java}} (ownership checks, policies, counters, shutdown summary), {{src:TesseraConsole.java}}, {{src:OwnershipViolationException.java}}</td></tr>
+<tr><td><code>region/</code></td><td>partition and ownership: <code>ThreadedRegionizer</code>, <code>Region</code>, <code>RegionInbox</code>, <code>RegionizedState</code>, <code>RegionizedData</code></td></tr>
+<tr><td><code>thread/</code></td><td><code>TickThread</code>, <code>RegionContext</code></td></tr>
+<tr><td><code>tick/</code></td><td><code>RegionTickLoop</code>, <code>RegionTickScheduler</code> (workers + barrier), <code>RegionTickProfiler</code>, <code>OwnedChunkCache</code></td></tr>
+<tr><td><code>state/</code></td><td>concurrent containers and per-region replacements for level bookkeeping</td></tr>
+<tr><td><code>transfer/</code>, <code>spawn/</code>, <code>ai/</code></td><td>cross-region protocols: entity transfer, spawn routing, active navigations</td></tr>
+<tr><td><code>tracking/</code></td><td>region-owned watcher index and its shadow comparison</td></tr>
+</tbody></table></div>
+<p>Everything is in the <a href="source.html">source browser</a>, with a one-line description of each file extracted from its own Javadoc.</p>
+
+<h2 id="stages">8. The staged rollout</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Stage</th><th>What</th><th>State</th></tr></thead>
+<tbody>
+<tr><td><strong>0</strong></td><td>Regionizer + assertions. One region, zero parallelism, behaviour identical to vanilla.</td><td><span class="tag ok">built</span></td></tr>
+<tr><td><strong>1</strong></td><td>Multiple regions, barrier-synchronised. This is what runs when <code>parallel=true</code>.</td><td><span class="tag ok">built</span> · <span class="tag mid">off by default</span></td></tr>
+<tr><td><strong>2</strong></td><td>Independent region clocks, the full Folia model.</td><td><span class="tag no">not built</span> — re-read the bounded exceptions first; two are safe only because levels tick sequentially</td></tr>
+</tbody></table></div>
+<p>Each stage was meant to be independently runnable and revertable. “Stability explicitly prioritised over speed” was the stated posture, and <code>parallel=false</code> remains the only setting the project itself recommends for a server people play on.</p>
+</div>

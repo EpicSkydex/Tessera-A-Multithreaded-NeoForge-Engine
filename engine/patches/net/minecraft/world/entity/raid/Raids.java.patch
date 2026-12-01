@@ -1,0 +1,56 @@
+--- a/net/minecraft/world/entity/raid/Raids.java
++++ b/net/minecraft/world/entity/raid/Raids.java
+@@ -25,7 +_,11 @@
+ 
+ public class Raids extends SavedData {
+     private static final String RAID_FILE_ID = "raids";
+-    private final Map<Integer, Raid> raidMap = Maps.newHashMap();
++    // Tessera: one map for the level, keyed by raid id, and read from four villager brain
++    // behaviours plus Villager itself - so region workers iterate it while a raid starting elsewhere
++    // puts into it. Unlike the POI caches this one cannot be partitioned at all: the key is an id,
++    // not a position. The declared type stays Map, so nothing about the descriptor moves.
++    private final Map<Integer, Raid> raidMap = new java.util.concurrent.ConcurrentHashMap<>();
+     private final ServerLevel level;
+     private int nextAvailableID;
+     private int tick;
+@@ -58,7 +_,18 @@
+                 iterator.remove();
+                 this.setDirty();
+             } else {
+-                raid.tick();
++                // Neo: server engine - the raid registry is level-wide bookkeeping and stays that way,
++                // but a raid's tick spawns and moves things around its own centre, which belongs to
++                // whichever region owns that ground. Iterate here, claim there.
++                net.neoforged.neoforge.tessera.tick.RegionTickLoop.Group<net.minecraft.core.BlockPos> tesseraClaim = net.neoforged.neoforge.tessera.tick.RegionTickLoop.claimAt(
++                    raid.getCenter());
++                tesseraClaim.enter();
++
++                try {
++                    raid.tick();
++                } finally {
++                    tesseraClaim.exit();
++                }
+             }
+         }
+ 
+@@ -180,6 +_,20 @@
+                 raid = raid1;
+                 d0 = d1;
+             }
++        }
++
++        // Tessera: the container is concurrent, so walking it is safe; the raid handed back is a
++        // shared mutable object and that is the part a concurrent map does not cover. The caller is
++        // about to read and often write it from a region worker.
++        //
++        // The search radius is what makes this checkable rather than merely hopeful:
++        // ServerLevel.getRaidAt passes 9216, which is 96 blocks squared, and a partition section is
++        // 128 blocks with a merge radius of one. A raid close enough to be returned is therefore
++        // centred on ground the caller already owns - the same argument the POI graph turned out to
++        // satisfy 5 545 454 times. Same argument, so it gets the same counter rather than the same
++        // assumption.
++        if (raid != null) {
++            net.neoforged.neoforge.tessera.Tessera.requireOwnBlock("raid", raid.getCenter());
+         }
+ 
+         return raid;

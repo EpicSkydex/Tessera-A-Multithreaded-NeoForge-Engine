@@ -1,0 +1,176 @@
+--- a/net/minecraft/world/level/entity/EntitySectionStorage.java
++++ b/net/minecraft/world/level/entity/EntitySectionStorage.java
+@@ -26,12 +_,30 @@
+     private final Long2ObjectFunction<Visibility> intialSectionVisibility;
+     private final Long2ObjectMap<EntitySection<T>> sections = new Long2ObjectOpenHashMap<>();
+     private final LongSortedSet sectionIds = new LongAVLTreeSet();
++    // Neo: server engine - on a server level these two structures are split per region and the
++    // fields above go unused. Both are mutated whenever an entity enters a section that did not
++    // exist, so under parallel region ticking several threads restructure one balanced tree at
++    // once. Client levels have no partition and keep using the fields.
++    @org.jetbrains.annotations.Nullable
++    private net.neoforged.neoforge.tessera.region.RegionSectionIndex<EntitySection<T>> tesseraIndex;
+ 
+     public EntitySectionStorage(Class<T> p_156855_, Long2ObjectFunction<Visibility> p_156856_) {
+         this.entityClass = p_156855_;
+         this.intialSectionVisibility = p_156856_;
+     }
+ 
++    // Neo: server engine - called by ServerLevel once its dimension is known.
++    public void tesseraBindDimension(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
++        this.tesseraIndex = new net.neoforged.neoforge.tessera.region.RegionSectionIndex<>(dimension);
++    }
++
++    // Neo: server engine - the slices a query may see; a single synthetic one when unpartitioned.
++    private java.util.List<net.neoforged.neoforge.tessera.region.RegionSectionIndex.Slice<EntitySection<T>>> tesseraSlices() {
++        return this.tesseraIndex == null
++                ? java.util.Collections.singletonList(null)
++                : this.tesseraIndex.visibleSlices();
++    }
++
+     public void forEachAccessibleNonEmptySection(AABB p_188363_, AbortableIterationConsumer<EntitySection<T>> p_261588_) {
+         int i = 2;
+         int j = SectionPos.posToSectionCoord(p_188363_.minX - 2.0);
+@@ -41,22 +_,30 @@
+         int j1 = SectionPos.posToSectionCoord(p_188363_.maxY + 0.0);
+         int k1 = SectionPos.posToSectionCoord(p_188363_.maxZ + 2.0);
+ 
+-        for (int l1 = j; l1 <= i1; l1++) {
+-            long i2 = SectionPos.asLong(l1, 0, 0);
+-            long j2 = SectionPos.asLong(l1, -1, -1);
+-            LongIterator longiterator = this.sectionIds.subSet(i2, j2 + 1L).iterator();
+-
+-            while (longiterator.hasNext()) {
+-                long k2 = longiterator.nextLong();
+-                int l2 = SectionPos.y(k2);
+-                int i3 = SectionPos.z(k2);
+-                if (l2 >= k && l2 <= j1 && i3 >= l && i3 <= k1) {
+-                    EntitySection<T> entitysection = this.sections.get(k2);
+-                    if (entitysection != null
+-                        && !entitysection.isEmpty()
+-                        && entitysection.getStatus().isAccessible()
+-                        && p_261588_.accept(entitysection).shouldAbort()) {
+-                        return;
++        // Neo: server engine - the loop body is vanilla's, run once per slice the caller may see.
++        // Unpartitioned levels get exactly one pass over the original fields, so client behaviour
++        // and the pre-parallel server path are unchanged.
++        for (var tesseraSlice : this.tesseraSlices()) {
++            LongSortedSet tesseraIds = tesseraSlice == null ? this.sectionIds : tesseraSlice.sectionIds;
++            Long2ObjectMap<EntitySection<T>> tesseraSections = tesseraSlice == null ? this.sections : tesseraSlice.sections;
++
++            for (int l1 = j; l1 <= i1; l1++) {
++                long i2 = SectionPos.asLong(l1, 0, 0);
++                long j2 = SectionPos.asLong(l1, -1, -1);
++                LongIterator longiterator = tesseraIds.subSet(i2, j2 + 1L).iterator();
++
++                while (longiterator.hasNext()) {
++                    long k2 = longiterator.nextLong();
++                    int l2 = SectionPos.y(k2);
++                    int i3 = SectionPos.z(k2);
++                    if (l2 >= k && l2 <= j1 && i3 >= l && i3 <= k1) {
++                        EntitySection<T> entitysection = tesseraSections.get(k2);
++                        if (entitysection != null
++                            && !entitysection.isEmpty()
++                            && entitysection.getStatus().isAccessible()
++                            && p_261588_.accept(entitysection).shouldAbort()) {
++                            return;
++                        }
+                     }
+                 }
+             }
+@@ -78,11 +_,22 @@
+     private LongSortedSet getChunkSections(int p_156859_, int p_156860_) {
+         long i = SectionPos.asLong(p_156859_, 0, p_156860_);
+         long j = SectionPos.asLong(p_156859_, -1, p_156860_);
+-        return this.sectionIds.subSet(i, j + 1L);
++        if (this.tesseraIndex == null) {
++            return this.sectionIds.subSet(i, j + 1L);
++        }
++
++        // Neo: server engine - one chunk column lives in exactly one region, but the caller may hold
++        // a level-wide claim and legitimately want all of them, so the visible slices are unioned.
++        LongSortedSet tesseraUnion = new LongAVLTreeSet();
++        for (var tesseraSlice : this.tesseraSlices()) {
++            tesseraUnion.addAll(tesseraSlice.sectionIds.subSet(i, j + 1L));
++        }
++
++        return tesseraUnion;
+     }
+ 
+     public Stream<EntitySection<T>> getExistingSectionsInChunk(long p_156889_) {
+-        return this.getExistingSectionPositionsInChunk(p_156889_).mapToObj(this.sections::get).filter(Objects::nonNull);
++        return this.getExistingSectionPositionsInChunk(p_156889_).mapToObj(this::tesseraGetSection).filter(Objects::nonNull); // Neo: server engine
+     }
+ 
+     private static long getChunkKeyFromSectionKey(long p_156900_) {
+@@ -90,12 +_,33 @@
+     }
+ 
+     public EntitySection<T> getOrCreateSection(long p_156894_) {
+-        return this.sections.computeIfAbsent(p_156894_, this::createSection);
++        if (this.tesseraIndex == null) {
++            return this.sections.computeIfAbsent(p_156894_, this::createSection);
++        }
++
++        // Neo: server engine - creation is the mutating path and goes to the owning region's slice.
++        var tesseraSlice = this.tesseraIndex.sliceFor(p_156894_);
++        EntitySection<T> tesseraExisting = tesseraSlice.sections.get(p_156894_);
++        if (tesseraExisting != null) {
++            return tesseraExisting;
++        }
++
++        long tesseraChunk = getChunkKeyFromSectionKey(p_156894_);
++        EntitySection<T> tesseraCreated = new EntitySection<>(this.entityClass, this.intialSectionVisibility.get(tesseraChunk));
++        tesseraSlice.sectionIds.add(p_156894_);
++        tesseraSlice.sections.put(p_156894_, tesseraCreated);
++        return tesseraCreated;
++    }
++
++    // Neo: server engine
++    @Nullable
++    private EntitySection<T> tesseraGetSection(long key) {
++        return this.tesseraIndex == null ? this.sections.get(key) : this.tesseraIndex.get(key);
+     }
+ 
+     @Nullable
+     public EntitySection<T> getSection(long p_156896_) {
+-        return this.sections.get(p_156896_);
++        return this.tesseraGetSection(p_156896_); // Neo: server engine
+     }
+ 
+     private EntitySection<T> createSection(long p_156902_) {
+@@ -107,7 +_,15 @@
+ 
+     public LongSet getAllChunksWithExistingSections() {
+         LongSet longset = new LongOpenHashSet();
+-        this.sections.keySet().forEach(p_156886_ -> longset.add(getChunkKeyFromSectionKey(p_156886_)));
++        if (this.tesseraIndex == null) {
++            this.sections.keySet().forEach(p_156886_ -> longset.add(getChunkKeyFromSectionKey(p_156886_)));
++            return longset;
++        }
++
++        for (var tesseraSlice : this.tesseraSlices()) { // Neo: server engine
++            tesseraSlice.sections.keySet().forEach(p_156886_ -> longset.add(getChunkKeyFromSectionKey(p_156886_)));
++        }
++
+         return longset;
+     }
+ 
+@@ -120,12 +_,16 @@
+     }
+ 
+     public void remove(long p_156898_) {
++        if (this.tesseraIndex != null) { // Neo: server engine
++            this.tesseraIndex.remove(p_156898_);
++        }
++
+         this.sections.remove(p_156898_);
+         this.sectionIds.remove(p_156898_);
+     }
+ 
+     @VisibleForDebug
+     public int count() {
+-        return this.sectionIds.size();
++        return this.tesseraIndex == null ? this.sectionIds.size() : this.tesseraIndex.size(); // Neo: server engine
+     }
+ }

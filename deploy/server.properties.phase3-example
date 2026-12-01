@@ -1,0 +1,6 @@
+level-type=minecraft\:flat
+view-distance=10
+simulation-distance=10
+enable-command-block=true
+max-tick-time=300000
+online-mode=true

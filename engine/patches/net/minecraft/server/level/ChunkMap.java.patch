@@ -1,0 +1,184 @@
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -135,7 +_,17 @@
+     private final AtomicInteger tickingGenerated = new AtomicInteger();
+     private final String storageName;
+     private final PlayerMap playerMap = new PlayerMap();
+-    private final Int2ObjectMap<ChunkMap.TrackedEntity> entityMap = new Int2ObjectOpenHashMap<>();
++    // Neo: server engine - who is tracked, and by which players. Entries appear and disappear with
++    // every spawn and death, which under parallelism means several region threads restructuring the
++    // map while tick() below walks it on the server thread - the NPE inside the fastutil iterator
++    // that ended every clean-room run with dynamically loading ground.
++    //
++    // Not partitionable, for the same reason as the entity identity index it mirrors: broadcast()
++    // resolves an entity id to its audience and must answer for the whole level. Weakly consistent
++    // iteration is the right guarantee here rather than a compromise - tick() sweeps whoever is
++    // tracked at this instant, and an entity that appears or vanishes mid-sweep is handled on the
++    // next one, exactly as it would be if the spawn had landed a tick later.
++    private final Int2ObjectMap<ChunkMap.TrackedEntity> entityMap = new net.neoforged.neoforge.tessera.state.ConcurrentInt2ObjectMap<>();
+     private final Long2ByteMap chunkTypeCache = new Long2ByteOpenHashMap();
+     private final Long2LongMap chunkSaveCooldowns = new Long2LongOpenHashMap();
+     private final Queue<Runnable> unloadQueue = Queues.newConcurrentLinkedQueue();
+@@ -395,6 +_,7 @@
+                 this.modified = true;
+             }
+ 
++            net.neoforged.neoforge.event.EventHooks.fireChunkTicketLevelUpdated(this.level, p_140177_, p_140180_, p_140178_, p_140179_);
+             return p_140179_;
+         }
+     }
+@@ -474,6 +_,11 @@
+                 }
+ 
+                 this.updatingChunkMap.remove(j);
++                // Neo: server engine - the partition's unload backstop. ChunkEvent.Unload does not
++                // reach the listener on every modpack, and without this the partition only ever
++                // grows: measured 105 sections added, 0 removed, and no region can split when no
++                // ground ever leaves one.
++                net.neoforged.neoforge.tessera.Tessera.releaseChunk(this.level, j);
+                 this.pendingUnloads.put(j, chunkholder);
+                 this.modified = true;
+                 i++;
+@@ -510,6 +_,7 @@
+                 if (this.pendingUnloads.remove(p_140182_, p_140183_) && chunkaccess != null) {
+                     if (chunkaccess instanceof LevelChunk levelchunk) {
+                         levelchunk.setLoaded(false);
++                        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.level.ChunkEvent.Unload(chunkaccess));
+                     }
+ 
+                     this.save(chunkaccess);
+@@ -517,6 +_,9 @@
+                         this.level.unload(levelchunk1);
+                     }
+ 
++                    net.neoforged.neoforge.common.CommonHooks.onChunkUnload(this.poiManager, chunkaccess); // Neo: Must be called for all chunk unloading. Not just LevelChunks.
++                    this.chunkTypeCache.remove(chunkaccess.getPos().toLong()); // Neo: Prevent chunk type cache from permanently retaining data for unloaded chunks
++
+                     this.lightEngine.updateChunkStatus(chunkaccess.getPos());
+                     this.lightEngine.tryScheduleUpdate();
+                     this.progressListener.onStatusChange(chunkaccess.getPos(), null);
+@@ -756,6 +_,7 @@
+ 
+                 this.level.getProfiler().incrementCounter("chunkSave");
+                 CompoundTag compoundtag = ChunkSerializer.write(this.level, p_140259_);
++                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.level.ChunkDataEvent.Save(p_140259_, p_140259_.getLevel() != null ? p_140259_.getLevel() : this.level, compoundtag));
+                 this.write(chunkpos, compoundtag).exceptionally(p_351776_ -> {
+                     this.level.getServer().reportChunkSaveFailure(p_351776_, this.storageInfo(), chunkpos);
+                     return null;
+@@ -817,9 +_,11 @@
+ 
+     private static void markChunkPendingToSend(ServerPlayer p_295834_, LevelChunk p_296281_) {
+         p_295834_.connection.chunkSender.markChunkPendingToSend(p_296281_);
++        net.neoforged.neoforge.event.EventHooks.fireChunkWatch(p_295834_, p_296281_, p_295834_.serverLevel());
+     }
+ 
+     private static void dropChunk(ServerPlayer p_294215_, ChunkPos p_294758_) {
++        net.neoforged.neoforge.event.EventHooks.fireChunkUnWatch(p_294215_, p_294758_, p_294215_.serverLevel());
+         p_294215_.connection.chunkSender.dropChunk(p_294215_, p_294758_);
+     }
+ 
+@@ -1018,6 +_,7 @@
+                 this.playerMap.unIgnorePlayer(p_140185_);
+             }
+ 
++            //PATCH 1.20.2: Figure out the firing of the watch and unwatch events when chunk tracking updates.
+             this.updateChunkTracking(p_140185_);
+         }
+     }
+@@ -1050,6 +_,10 @@
+                 chunktrackingview, p_294174_, p_293802_ -> this.markChunkPendingToSend(p_294188_, p_293802_), p_293800_ -> dropChunk(p_294188_, p_293800_)
+             );
+             p_294188_.setChunkTrackingView(p_294174_);
++            // Neo: server engine - shadow mode. This is the only place a tracking view changes, so
++            // joining, moving, leaving and a view-distance change all pass through here and there is
++            // no second path to forget. Off unless -Dneoforge.tessera.trackerShadow=true.
++            net.neoforged.neoforge.tessera.tracking.TrackerShadow.onTrackingViewApplied(this.level, p_294188_, p_294174_);
+         }
+     }
+ 
+@@ -1069,7 +_,7 @@
+     }
+ 
+     protected void addEntity(Entity p_140200_) {
+-        if (!(p_140200_ instanceof EnderDragonPart)) {
++        if (!(p_140200_ instanceof net.neoforged.neoforge.entity.PartEntity)) {
+             EntityType<?> entitytype = p_140200_.getType();
+             int i = entitytype.clientTrackingRange() * 16;
+             if (i != 0) {
+@@ -1114,6 +_,12 @@
+             this.updateChunkTracking(serverplayer);
+         }
+ 
++        // Neo: server engine - compare the regionised index against vanilla now that every view for
++        // this tick has been applied. Diverging throws, which stops the server: an index that is
++        // quietly wrong is a player who silently stops seeing entities, and that is exactly the
++        // failure shadow mode exists to catch before it reaches anyone.
++        net.neoforged.neoforge.tessera.tracking.TrackerShadow.verify(this.level, this.level.players());
++
+         List<ServerPlayer> list = Lists.newArrayList();
+         List<ServerPlayer> list1 = this.level.players();
+ 
+@@ -1187,6 +_,21 @@
+ 
+     void onFullChunkStatusChange(ChunkPos p_287612_, FullChunkStatus p_287685_) {
+         this.chunkStatusListener.onChunkStatusChange(p_287612_, p_287685_);
++        // Neo: server engine - the partition's membership predicate, both directions, in one place.
++        // Vanilla issues this for every crossing of the FULL boundary and for nothing else, on the
++        // server thread, which is exactly the moment and the thread a structural change is allowed.
++        //
++        // Membership used to be admitted on ChunkEvent.Load and released when the holder left
++        // updatingChunkMap. Those answer different questions: a holder outlives FULL by MAX_LEVEL
++        // minus FULL levels, about ten chunks past the nearest remaining ticket, so a section
++        // between two loaded neighbours could never retire however it was arranged. Measured with
++        // three force-loaded sections in a row and the middle one released: every chunk answered
++        // `execute if loaded` with no, and the partition released none of them.
++        if (p_287685_.isOrAfter(FullChunkStatus.FULL)) {
++            net.neoforged.neoforge.tessera.Tessera.admitChunk(this.level, p_287612_.toLong());
++        } else {
++            net.neoforged.neoforge.tessera.Tessera.releaseChunk(this.level, p_287612_.toLong());
++        }
+     }
+ 
+     public void waitForLightBeforeSending(ChunkPos p_301194_, int p_301130_) {
+@@ -1199,6 +_,20 @@
+         });
+     }
+ 
++    // Neo: Getter for players watching an entity.
++    public List<ServerPlayer> getPlayersWatching(Entity entity) {
++        var trackedEntity = entityMap.get(entity.getId());
++        if (trackedEntity != null) {
++            var ret = new java.util.ArrayList<ServerPlayer>(trackedEntity.seenBy.size());
++            for (var connection : trackedEntity.seenBy) {
++                ret.add(connection.getPlayer());
++            }
++            return java.util.Collections.unmodifiableList(ret);
++        } else {
++            return List.of();
++        }
++    }
++
+     class DistanceManager extends net.minecraft.server.level.DistanceManager {
+         protected DistanceManager(Executor p_140459_, Executor p_140460_) {
+             super(p_140459_, p_140460_);
+@@ -1313,5 +_,20 @@
+                 this.updatePlayer(serverplayer);
+             }
+         }
++    }
++
++    /**
++     * Neo: PR #937
++     * This is for mainly pre-generation usage such as Neoforge's generate command.
++     * Use this to schedule chunk load tasks into ChunkTaskPriorityQueueSorter so a chunk is fully finished all of their tasks before scheduling more chunks to load.
++     * Reason for this is when scheduling a huge ton of Full Status chunk tasks to the server (to load chunks),
++     * you could cause the server to only process those loading tasks and never reach the two chunk tasks that are
++     * automatically scheduled to run after the chunk is loaded to Full. As a result of flooding the system with Full Status chunk tasks,
++     * the queue for the two kind of successor chunk tasks will grow and become a memory leak of lambdas and chunk references.
++     * Use this method to schedule tasks for loading chunks in your whenCompleteAsync method call so the tasks gets processed properly over time and not leak.
++     * See {@link net.neoforged.neoforge.server.command.generation.GenerationTask#enqueueChunks} as an example usage of this method.
++     */
++    public void scheduleOnMainThreadMailbox(ChunkTaskPriorityQueueSorter.Message<Runnable> msg) {
++        mainThreadMailbox.tell(msg);
+     }
+ }

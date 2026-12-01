@@ -1,0 +1,22 @@
+--- a/net/minecraft/world/entity/PortalProcessor.java
++++ b/net/minecraft/world/entity/PortalProcessor.java
+@@ -37,6 +_,19 @@
+         return this.portal.getLocalTransition();
+     }
+ 
++    // Neo: server engine - see Portal#getTargetDimension
++    @Nullable
++    public net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> getTargetDimension(ServerLevel current) {
++        return this.portal.getTargetDimension(current);
++    }
++
++    // Neo: server engine - see Portal#captureEntry
++    @Nullable
++    public Portal.EntryContext captureEntry(ServerLevel source, Entity entity) {
++        return this.portal.captureEntry(source, entity, this.entryPosition);
++    }
++
++
+     private void decayTick() {
+         this.portalTime = Math.max(this.portalTime - 4, 0);
+     }

@@ -1,0 +1,69 @@
+--- a/net/minecraft/world/level/entity/EntityLookup.java
++++ b/net/minecraft/world/level/entity/EntityLookup.java
+@@ -13,8 +_,35 @@
+ 
+ public class EntityLookup<T extends EntityAccess> {
+     private static final Logger LOGGER = LogUtils.getLogger();
+-    private final Int2ObjectMap<T> byId = new Int2ObjectLinkedOpenHashMap<>();
+-    private final Map<UUID, T> byUuid = Maps.newHashMap();
++    // Neo: server engine - the level's identity index: every entity that exists, by id and by uuid.
++    //
++    // add() and remove() run wherever an entity spawns or dies, which under parallelism is several
++    // region threads at once, while getAllEntities() is swept level-wide by the spawn-state
++    // computation every tick. Two workers rehashing the map while the server thread walks it is how
++    // NaturalSpawner.createState came to dereference a null entity: the corruption happens during
++    // the parallel phase and only surfaces a phase later, in code that did nothing wrong.
++    //
++    // This one is deliberately NOT partitioned, and that is the decision worth recording. Ownership
++    // can split anything keyed by *position*, because a region is an area. An identity index is
++    // keyed by id: getEntity(id) and getEntity(uuid) have to answer for the whole level from any
++    // thread - packet handling, leashes, vehicles, commands - and the duplicate-uuid check below is
++    // only meaningful if it sees every entity there is. A region-bounded answer here would not be a
++    // narrower query, it would be a wrong one. Nor can the writes be deferred to the level-wide
++    // phase: addNewEntity decides accept-or-reject from this index and its caller acts on the answer
++    // in the same breath.
++    //
++    // So the sharing stays and is made safe instead of removed - the same bounded exception, for the
++    // same kind of reason, as the persistent random sequences. Both maps are lock-free: readers
++    // never block, writers never block each other, and iteration is weakly consistent, which is
++    // exactly what a level-wide sweep over a set that regions are mutating can honestly promise.
++    //
++    // A skip list rather than a hash map for byId: vanilla used a *linked* map, so iteration
++    // followed insertion order. Entity ids come from an AtomicInteger, so ascending id is that same
++    // order, and keeping it means the level-wide sweeps stay deterministic across runs rather than
++    // depending on hash layout. Lookups become O(log n) with boxing, which is affordable precisely
++    // here - every call site is a command or a packet, never the tick path.
++    private final Int2ObjectMap<T> byId = new net.neoforged.neoforge.tessera.state.ConcurrentInt2ObjectMap<>();
++    private final Map<UUID, T> byUuid = new java.util.concurrent.ConcurrentHashMap<>();
+ 
+     public <U extends T> void getEntities(EntityTypeTest<T, U> p_261575_, AbortableIterationConsumer<U> p_261925_) {
+         for (T t : this.byId.values()) {
+@@ -31,10 +_,12 @@
+ 
+     public void add(T p_156815_) {
+         UUID uuid = p_156815_.getUUID();
+-        if (this.byUuid.containsKey(uuid)) {
++        // Neo: server engine - one atomic claim on the uuid instead of containsKey-then-put. The
++        // vanilla pair is a check-then-act that two region threads can both pass, which would admit
++        // the very duplicate this guard exists to reject.
++        if (this.byUuid.putIfAbsent(uuid, p_156815_) != null) {
+             LOGGER.warn("Duplicate entity UUID {}: {}", uuid, p_156815_);
+         } else {
+-            this.byUuid.put(uuid, p_156815_);
+             this.byId.put(p_156815_.getId(), p_156815_);
+         }
+     }
+@@ -51,7 +_,12 @@
+ 
+     @Nullable
+     public T getEntity(UUID p_156820_) {
+-        return this.byUuid.get(p_156820_);
++        // Neo: server engine - vanilla's HashMap answers null for a null key; ConcurrentHashMap
++        // throws NullPointerException. Mods rely on the tolerated form: Supplementaries asks a
++        // tamable entity for its owner before one is set and passes the null uuid straight through,
++        // which crashed a 451-mod server on every tick of one parrot. Swapping a map is not a
++        // behaviour-preserving change unless its null contract is carried across by hand.
++        return p_156820_ == null ? null : this.byUuid.get(p_156820_);
+     }
+ 
+     public int count() {

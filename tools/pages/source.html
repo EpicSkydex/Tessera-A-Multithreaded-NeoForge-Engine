@@ -1,0 +1,41 @@
+title: Source
+desc: The complete Tessera source — the engine fork's changes to NeoForge 1.21.1, every test, the load-test harness and the companion mod — browsable, searchable and downloadable.
+---
+<p class="kicker">All of it</p>
+<h1>Source</h1>
+<p class="lede">{{stat:files}} files, {{stat:lines}} lines: everything the project changed or wrote, at the final commits. (The full NeoForge tree is in <code>engine/</code>.) Browse the tree, search inside files, link to a line (<code>#L123</code>), or take the whole thing as a patch.</p>
+
+<div class="callout"><span class="title">What this lists</span>
+This browser lists what Tessera <strong>changed or added</strong>: the 126 files the fork differs from NeoForge 1.21.1 (<code>127d502d9</code>) at <code>fc6d2c43c</code>, the companion mod (<code>87f26e2</code>), the abandoned <code>legacy/asyncengine</code> predecessor and the launch examples. The <strong>complete buildable tree</strong> — all of NeoForge with Tessera — is in <code>engine/</code> in the repository. Minecraft's own code appears only as <code>.patch</code> files under <code>engine/patches/</code>, as in NeoForge's repository. Two third-party player names are redacted.</div>
+
+<div class="viewer" id="viewer">
+  <aside class="side" aria-label="Files">
+    <input type="search" id="filter" placeholder="Filter files by name…" aria-label="Filter files by name" autocomplete="off">
+    <ul class="tree" id="tree"><li class="muted small">Loading file list…</li></ul>
+  </aside>
+  <section aria-live="polite">
+    <div id="welcome">
+      <h2 style="margin-top:0">Start anywhere</h2>
+      <div class="tablewrap"><table id="groups"><thead><tr><th>Group</th><th class="num">Files</th><th class="num">Lines</th></tr></thead><tbody></tbody></table></div>
+      <h3>Good first files</h3>
+      <ul class="prose" id="firstfiles"></ul>
+      <h3>Search inside all files</h3>
+      <form id="grep" class="pg-toolbar" role="search">
+        <input type="search" id="q" placeholder="e.g. requireOwnSection, parkNanos, MERGE_RADIUS" aria-label="Search all source" style="flex:1;min-width:14rem;padding:.5rem .7rem;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit" autocomplete="off">
+        <button class="btn primary" type="submit">Search</button>
+      </form>
+      <p class="muted small">Loads the whole source once (about {{stat:files}} files) and searches in your browser; nothing is sent anywhere.</p>
+      <div id="results" class="results" hidden></div>
+    </div>
+    <div id="fileview" hidden>
+      <div class="filebar">
+        <span class="path" id="fpath"></span>
+        <span class="small muted" id="fmeta"></span>
+        <span class="small"><a id="fraw" href="#">raw</a> · <button class="btn" id="fcopy" type="button">Copy link to line</button></span>
+      </div>
+      <div class="codebox" id="code" tabindex="0"></div>
+      <p class="small muted" id="fnote" style="margin-top:.6rem"></p>
+    </div>
+  </section>
+</div>
+<noscript><p class="callout warn">The source browser needs JavaScript. Without it, every file is a plain static file in the repository (for example <a href="engine/src/main/java/net/neoforged/neoforge/tessera/Tessera.java">Tessera.java</a>), and <a href="downloads/tessera-vs-neoforge-1.21.1.patch">the patch</a> contains the engine code.</p></noscript>

@@ -1,0 +1,73 @@
+--- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+@@ -195,8 +_,26 @@
+     }
+ 
+     public int sectionsToVillage(SectionPos p_27099_) {
+-        this.distanceTracker.runAllUpdates();
+-        return this.distanceTracker.getLevel(p_27099_.asLong());
++        // Tessera: the door this defect came through. MoveThroughVillageGoal.canUse asks
++        // isCloseToVillage on every mob that has the goal, from whichever region worker is ticking
++        // it, and runAllUpdates mutates a level-wide priority queue. Two regions with village-going
++        // mobs corrupt it; the observed symptom was a negative index out of a 129-element set.
++        //
++        // A concurrent container cannot fix this one. The tracker is not storage, it is a fixed-point
++        // computation over a levelled priority queue: two threads inside runUpdates interleave the
++        // algorithm, not just the map it writes to. So this is the one place in the POI subsystem
++        // that takes a lock, and the lock is affordable precisely because of what the measurement
++        // showed - the storage path underneath, which is the hot one at 5.5 M accesses, does not
++        // take it. Only mobs that ask about villages arrive here.
++        //
++        // Nothing inside the lock blocks: getLevelFromSource reads the concurrent map, and no disk
++        // wait happens under it. One lock, never nested inside another, so there is no order to get
++        // wrong - which is the objection to locks this architecture was built to avoid.
++        net.neoforged.neoforge.tessera.Tessera.requireOwnSection("POI distance graph", p_27099_.asLong());
++        synchronized (this.distanceTracker) {
++            this.distanceTracker.runAllUpdates();
++            return this.distanceTracker.getLevel(p_27099_.asLong());
++        }
+     }
+ 
+     boolean isVillageCenter(long p_27198_) {
+@@ -211,19 +_,38 @@
+ 
+     @Override
+     public void tick(BooleanSupplier p_27105_) {
++        // Tessera: the legitimate door, checked for the same reason the others are. This runs from
++        // the level-wide phase and must always pass — a check that only ever sits on paths suspected
++        // of being wrong cannot tell "never violated" from "never reached".
++        net.neoforged.neoforge.tessera.Tessera.requireLevelWideClaim("POI storage tick");
+         super.tick(p_27105_);
+-        this.distanceTracker.runAllUpdates();
++        synchronized (this.distanceTracker) {
++            this.distanceTracker.runAllUpdates();
++        }
+     }
+ 
+     @Override
+     protected void setDirty(long p_27036_) {
++        // Tessera: every POI block placed or broken arrives here — beds, workstations, portals,
++        // beehives — through ServerLevel.onBlockStateChange, which runs on the region worker that
++        // owns the block. It mutates the same tracker as sectionsToVillage, and the dirty set
++        // underneath it, neither of which belongs to that worker.
++        net.neoforged.neoforge.tessera.Tessera.requireOwnSection("POI distance graph", p_27036_);
+         super.setDirty(p_27036_);
+-        this.distanceTracker.update(p_27036_, this.distanceTracker.getLevelFromSource(p_27036_), false);
++        // getLevelFromSource reads the POI storage, so it is called inside the lock rather than as
++        // an argument evaluated outside it: computing the level and then applying it in two steps
++        // is how the value gets stale between them.
++        synchronized (this.distanceTracker) {
++            this.distanceTracker.update(p_27036_, this.distanceTracker.getLevelFromSource(p_27036_), false);
++        }
+     }
+ 
+     @Override
+     protected void onSectionLoad(long p_27145_) {
+-        this.distanceTracker.update(p_27145_, this.distanceTracker.getLevelFromSource(p_27145_), false);
++        net.neoforged.neoforge.tessera.Tessera.requireOwnSection("POI distance graph", p_27145_);
++        synchronized (this.distanceTracker) {
++            this.distanceTracker.update(p_27145_, this.distanceTracker.getLevelFromSource(p_27145_), false);
++        }
+     }
+ 
+     public void checkConsistencyWithBlocks(SectionPos p_281731_, LevelChunkSection p_281893_) {

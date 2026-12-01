@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Mods — Tessera</title>
+<meta name="description" content="How Tessera deals with other people&#x27;s code — the rules for mod authors, the optimizer guard, the bytecode call-site verifier, and what Lithium and C2ME did to it.">
+<meta property="og:title" content="Mods — Tessera">
+<meta property="og:description" content="How Tessera deals with other people&#x27;s code — the rules for mod authors, the optimizer guard, the bytecode call-site verifier, and what Lithium and C2ME did to it.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css?v=3184eb00">
+<script>try{var t=localStorage.getItem("tessera-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="compatibility">
+<header class="site"><div class="container">
+<div class="titlebar">
+<a class="brand" href="index.html"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="19" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="10" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/></svg><span><span class="owner">EpicSkydex</span> <span class="slash">/</span> <strong>Tessera</strong></span></a>
+<span class="Label wip">Work in progress</span>
+<span class="spacer"></span>
+<button class="theme-btn" id="theme" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">◐</button>
+</div>
+<nav class="main" aria-label="Main"><a href="index.html">Overview</a><a href="architecture.html">Architecture</a><a href="findings.html">Findings <span class="counter">25</span></a><a href="measurements.html">Measurements</a><a href="compatibility.html" aria-current="page">Mods</a><a href="timeline.html">Timeline</a><a href="source.html">Source <span class="counter">212</span></a><a href="docs.html">Documents <span class="counter">9</span></a><a href="build.html">Build & run</a><a href="about.html">About</a></nav>
+</div></header>
+<main><div class="container">
+<div class="flash" role="note"><strong>Work in progress — not fully playable yet.</strong> It already boots and ticks a 451-mod pack in parallel in tests, but it has not been proven in long real-player sessions, so it is not ready for a production server. <a href="about.html#read-first">What works and what does not →</a></div>
+<p class="kicker">Compatibility</p>
+<h1>Mods, optimizers and the verifier</h1>
+<p class="lede">The stated goal was Folia-level regionised ticking while <em>normal NeoForge mods keep working</em>. Most of the project's cost went into that second half.</p>
+
+<div class="callout warn"><span class="title">Naming note</span>
+The mod-author text below is condensed from <a href="docs.html?d=COMPATIBILITY">COMPATIBILITY.md</a>, written before the 2026-07-30 rename: it says <code>ServerEngine</code> and <code>neoforge.serverengine.*</code>. Today those are <code>Tessera</code> and <code>-Dneoforge.tessera.*</code>.</div>
+
+<div class="prose">
+<h2 id="outcome">What it took in practice</h2>
+<p>Of the 212 mods in the first reference pack, <strong>three needed anything</strong>, and two of those were performance mods rewriting the chunk system. The second pack, All the Mods 10, has 451 mods; with the engine it boots, runs and shuts down clean. What the engine does <em>not</em> change: natural spawning and mob caps, registries, events (every NeoForge event fires where it always did, on the thread that always fired it), the world format (a vanilla NeoForge world loads and vice versa), and the sequential ordering of levels.</p>
+
+<h2 id="rules">Rules for mod authors</h2>
+<h3>1 — The thread is the credential</h3>
+<p>If your code runs from a tick (entity, block entity, block update) you are already in the right claim and nothing changes. If it runs from a thread you created, a pool, a netty handler or a <code>CompletableFuture</code> callback, you may not touch the world — which was already true in vanilla; here it is checked. Route back with <code>server.execute(...)</code>, whose contract is kept: the task is enqueued to the global tick.</p>
+<h3>2 — Network payloads</h3>
+<p>Payloads registered the normal way default to the main thread and are already correct. Two ways to end up on the network thread anyway: <code>registrar.executesOn(HandlerThread.NETWORK)</code> and the raw <code>NetworkRegistry.register(...)</code>. Both are fine for handlers that do no world access. The server <em>names them at boot</em> (“Payload x is registered for network-thread execution; its handler holds no region claim”) instead of forcing them onto the server thread, because overriding a handler that asked for the network thread would break what it asked for. In the 212-mod pack that was five payloads, all from Placebo.</p>
+<h3>3 — Crossing regions and levels</h3>
+<p>Same level, other region: post to its inbox. Other level: entities move through <code>EntityTransfer</code> (so a dimension change is no longer instantaneous — same as Folia); you get it for free. Players keep vanilla's synchronous call.</p>
+<h3>4 — Level-wide state that stays shared</h3>
+<p>Identity-keyed structures (<code>EntityLookup</code>, <code>ChunkMap.entityMap</code>, <code>EntityTickList</code>, …) stay shared and are lock-free. <code>seenBy</code> is <em>not</em> protected by its type — only by the barrier; broadcast through the level instead of reaching into it. The same caution applies to <code>PlayerList.players</code>, <code>playersByUUID</code>, <code>ServerLevel.players</code>.</p>
+
+<h3>Mixins: two failure modes, both measured</h3>
+<ul>
+<li><strong><code>@Overwrite</code> on a method that carries an engine call site deletes it.</strong> Lithium's chunk-access mixin replaced <code>ServerChunkCache.getChunk</code>; the result was silence, not a crash.</li>
+<li><strong>Injecting at the head of another mixin's handler runs before that handler's own checks</strong> — which is why the engine's own C2ME shims repeat the thread test they widen.</li>
+<li>And from the engine's side: <em>no private fields when mixins are in the room</em>, and <em>never delete a vanilla INVOKE</em> (<a href="findings.html#f05">F05</a>, <a href="findings.html#f06">F06</a>).</li>
+</ul>
+
+<h3>Testing your mod</h3>
+<p>Use <code>-Dneoforge.tessera.ownership=LOG</code> (the default), not <code>STRICT</code>: LOG inventories every violating path in one run, STRICT shows one per boot. Parallelism is off unless <code>-Dneoforge.tessera.parallel=true</code> and needs two populated regions before any worker runs. <code>0 violations across 0 checks</code> is not a pass.</p>
+</div>
+
+<h2 id="guard">The optimizer guard</h2>
+<p>Chunk-system and tick optimizers rewrite exactly the code this engine patches. At boot the companion mod (<a href="source.html?f=companion/src/main/java/com/epicskydex/server_engine_1_21_1_neoforge/guard/OptimizerGuard.java"><code>OptimizerGuard</code></a>, <a href="source.html?f=companion/src/main/java/com/epicskydex/server_engine_1_21_1_neoforge/guard/Optimizer.java"><code>Optimizer</code></a>) scans the loading mod list and <strong>refuses to start</strong>, naming each mod, what it replaces and the exact line that neutralises it. It does not rename anyone's files (<a href="findings.html#f08">F08</a>). Entries are labelled by whether interference was actually <em>observed</em>:</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Mod</th><th>Basis</th><th>What it does to the engine</th><th>Remedy</th></tr></thead>
+<tbody>
+<tr><td><strong>Lithium</strong></td><td><span class="tag no">MEASURED</span></td><td><code>@Overwrite</code> of <code>ServerChunkCache.getChunk</code> deletes the ownership fast path: 0 owned reads, no warning. Its <code>entity.inactive_navigations</code> duplicates the engine's native active-navigation tracking — two systems disagreeing about which mobs are pathing.</td><td><code>mixin.world.chunk_access=false</code>; and, if overridden, also <code>mixin.entity.inactive_navigations=false</code></td></tr>
+<tr><td><strong>C2ME</strong></td><td><span class="tag no">MEASURED</span></td><td>Head-injected cancellable shortcut in <code>getChunk</code>; main-thread-only assertion in <code>ChunkMap.removeEntity</code>; loads chunks on its own threads (masked a real deadlock); breaks <code>/forceload</code>.</td><td>the companion mod's MixinSquared shims — the one entry where overriding is a considered choice</td></tr>
+<tr><td>Radium, Canary</td><td><span class="tag">precautionary</span></td><td>Lithium forks: same chunk-access overwrite and same navigation implementation.</td><td>same switches in their own config files</td></tr>
+<tr><td>Krypton</td><td><span class="tag">precautionary</span></td><td>Rewrites network and player-tracking paths, where thread confinement is thinnest.</td><td>remove</td></tr>
+<tr><td>VMP</td><td><span class="tag">precautionary</span></td><td>Chunk tickets, player tracking, server-thread scheduling — the surfaces the regionizer partitions. (The tracker index was in part an assimilation of VMP's idea.)</td><td>remove</td></tr>
+<tr><td>ModernFix</td><td><span class="tag">precautionary</span></td><td>Block-entity ticking patches overlap.</td><td>per-feature switches</td></tr>
+<tr><td>AI Improvements, AI Tweaks</td><td><span class="tag">precautionary</span></td><td>Goal selection and entity AI run inside a region claim on a worker.</td><td>per-feature switches / remove</td></tr>
+</tbody></table></div>
+<p class="small muted">Override: <code>-Dneoforge.tessera.allowOptimizers=modernfix,aiimprovements</code> permits exactly those mods; <code>=true</code> permits everything, now and in future. Prefer the per-mod form.</p>
+
+<h2 id="verifier">The bytecode verifier</h2>
+<p>The guard is the weaker half and goes stale. The half that does not: <strong>verify, after mixin application, that the engine's call sites are still in the bytecode.</strong> This turns “a counter reads zero” into “Lithium removed our fast path” at the moment it happens.</p>
+<ul class="prose">
+<li><strong>How post-mixin bytecode is obtained.</strong> <code>IMixinConfigPlugin.postApply</code> hands over the target <code>ClassNode</code> after a mixin is applied — but only for classes the config mixes into. So the mod declares one <em>empty multi-target mixin at priority 5000</em> (<a href="source.html?f=companion/src/main/java/com/epicskydex/server_engine_1_21_1_neoforge/mixin/verify/MixinCallSiteWitness.java"><code>MixinCallSiteWitness</code></a>) whose only job is to make the classes carrying call sites pass through <code>postApply</code>. Documented API; the transformer is not re-run over a class Mixin has finished with. Known limit: a mod above priority 5000 applies afterwards and is not seen, so the engine's runtime counters stay the final word.</li>
+<li><strong>Two failure modes, two checks.</strong> Lithium <em>deletes</em> the call (presence check). C2ME <em>jumps over</em> it with a cancellable head injection (presence passes!) — so the verifier also lists mixin handlers invoked <em>before</em> the engine call.</li>
+<li><strong>It guards vanilla instructions too.</strong> After the Immersive Engineering incident, <code>Set.iterator()</code> and <code>Mob.getNavigation()</code> inside <code>ServerLevel.sendBlockUpdated</code> are protected, so restructuring that loop fails at boot, not in someone's modpack.</li>
+<li><strong>28 protected call sites</strong> in <a href="source.html?f=companion/src/main/java/com/epicskydex/server_engine_1_21_1_neoforge/guard/ProtectedCallSite.java"><code>ProtectedCallSite</code></a> at the last commit, each <code>FATAL</code> (the safety guarantee depends on it) or <code>WARN</code> (it carries instrumentation; its absence makes measurements wrong rather than the engine unsafe). Verified in situ against stock NeoForge 21.1.244 as a positive control: all declared sites resolved and all correctly reported absent.</li>
+<li>A real <code>/tessera info</code> on a healthy server reads <code>13 call site(s) intact</code> (that was the count at the time of the Phase 3 release) — and the doc's instruction is: if they are not intact, stop; nothing measured afterwards means anything.</li>
+<li>The verifier's own test caught its author once: a protected call site that the witness mixin did not target would have been “not verified” forever, which reads exactly like a pass (<a href="source.html?f=companion/src/main/java/com/epicskydex/server_engine_1_21_1_neoforge/guard/CallSiteVerifier.java"><code>CallSiteVerifier</code></a>).</li>
+</ul>
+
+<h2 id="shims">The C2ME shims</h2>
+<p>Two MixinSquared <code>@TargetHandler</code> shims (<a href="source.html?f=companion/src/main/java/com/epicskydex/server_engine_1_21_1_neoforge/mixin/compat/MixinC2MEChunkShortcut.java"><code>MixinC2MEChunkShortcut</code></a>, <a href="source.html?f=companion/src/main/java/com/epicskydex/server_engine_1_21_1_neoforge/mixin/compat/MixinC2MEEntityUnloadCatcher.java"><code>MixinC2MEEntityUnloadCatcher</code></a>) widen C2ME's assertion rather than deleting it: a thread carrying a region claim passes; everything else still throws at C2ME's own call site with C2ME's own message. They are gated by <a href="source.html?f=companion/src/main/java/com/epicskydex/server_engine_1_21_1_neoforge/compat/C2MECompatMixinPlugin.java"><code>C2MECompatMixinPlugin</code></a> on the presence of the specific C2ME module each targets, with <code>require = 1</code> so that a C2ME update that renames a handler fails at class load instead of going quietly inert. Priority 1500 against C2ME's inherited 1100 so theirs exist to be targeted. MixinSquared is <code>compileOnly</code> and supplied at runtime by C2ME's own JarJar. The engine-side predicates live in the unpatched <code>Tessera</code> class so only the shim is mod-specific.</p>
+<p>Proven in situ: the shortcut shim returned the owned-read counter from 0 to 1 174 574 (reclaimed shortcuts within 535 of it); the unload shim: 99 vouched, 0 refused, 0 “Async entity unload” exceptions. The crash that motivated it named Neruina, which intercepts ticking-entity errors and throws while handling them — the real cause sat three <code>Caused by</code> deep.</p>
+
+<h2 id="known">Known gaps (stated, not hidden)</h2>
+<ul class="prose">
+<li>Player dimension change is a synchronous cross-level mutation — benign while levels tick sequentially.</li>
+<li><code>seenBy</code> is protected by the barrier, not its type (the region-owned replacement was only ever a shadow).</li>
+<li>Vehicles and passengers fall back to vanilla's dimension change.</li>
+<li>Sable's physics sub-levels are ground no region owns, so entities near a contraption take the foreign-read path: correct but serial. Registering sub-levels as their own regions would be the fix.</li>
+<li>Lithium's <code>alloc/chunk_random</code> redirects the call to <code>getBlockRandomPos</code> and advances the shadowed <code>randValue</code> itself, so the per-region RNG is inert under Lithium — vanilla behaviour, no crash; deferred by decision.</li>
+<li><code>ServerLevel.blockEvents</code> is a real set again with the right descriptor but empty (events live in the region queues): a mod that shadows it sees an empty set. None of the 210 scanned jars touches it.</li>
+<li>Independent region clocks (stage 2) are not implemented.</li>
+</ul>
+
+</div></main>
+<footer class="site"><div class="container">
+<div class="cols">
+<div><h4>Tessera</h4><p>A regionised, multithreaded server engine for NeoForge 1.21.1 — by EpicSkydex. Work in progress, not fully playable yet; last engineering commit 2026-08-07.</p><p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft, and not affiliated with NeoForged.</p></div>
+<div><h4>Explore</h4><p><a href="index.html">Overview</a><br><a href="architecture.html">Architecture</a><br><a href="findings.html">Findings</a><br><a href="measurements.html">Measurements</a><br><a href="compatibility.html">Mods</a><br><a href="timeline.html">Timeline</a><br><a href="source.html">Source</a><br><a href="docs.html">Documents</a><br><a href="build.html">Build & run</a><br><a href="about.html">About</a></p></div>
+<div><h4>Take it with you</h4><p><a href="downloads/tessera-vs-neoforge-1.21.1.patch">Engine patch vs NeoForge 1.21.1</a> (code only)<br><a href="source.html">Browse every source file</a><br><a href="about.html#licence">Licence</a><br>Site assembled 2026-12-01</p></div>
+</div></div></footer>
+<script src="assets/site.js?v=64d1f9bd"></script>
+
+</body>
+</html>

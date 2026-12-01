@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>About — Tessera</title>
+<meta name="description" content="What Tessera already does, what is still missing before it is fully playable, who made it, where everything lives, and the licence.">
+<meta property="og:title" content="About — Tessera">
+<meta property="og:description" content="What Tessera already does, what is still missing before it is fully playable, who made it, where everything lives, and the licence.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css?v=3184eb00">
+<script>try{var t=localStorage.getItem("tessera-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="about">
+<header class="site"><div class="container">
+<div class="titlebar">
+<a class="brand" href="index.html"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="19" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="10" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/></svg><span><span class="owner">EpicSkydex</span> <span class="slash">/</span> <strong>Tessera</strong></span></a>
+<span class="Label wip">Work in progress</span>
+<span class="spacer"></span>
+<button class="theme-btn" id="theme" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">◐</button>
+</div>
+<nav class="main" aria-label="Main"><a href="index.html">Overview</a><a href="architecture.html">Architecture</a><a href="findings.html">Findings <span class="counter">25</span></a><a href="measurements.html">Measurements</a><a href="compatibility.html">Mods</a><a href="timeline.html">Timeline</a><a href="source.html">Source <span class="counter">212</span></a><a href="docs.html">Documents <span class="counter">9</span></a><a href="build.html">Build & run</a><a href="about.html" aria-current="page">About</a></nav>
+</div></header>
+<main><div class="container">
+<div class="flash" role="note"><strong>Work in progress — not fully playable yet.</strong> It already boots and ticks a 451-mod pack in parallel in tests, but it has not been proven in long real-player sessions, so it is not ready for a production server. <a href="about.html#read-first">What works and what does not →</a></div>
+<p class="kicker">Project</p>
+<h1>About this project</h1>
+
+<div class="callout warn"><span class="title">Read this first</span>
+<p><strong>Tessera is a work in progress and not fully playable yet.</strong> It already runs — but it has not been proven where it matters. This page says exactly where the line is.</p></div>
+<span id="read-first"></span>
+
+<div class="prose">
+<h2 id="not-playable">What works, and what is still missing</h2>
+<p><strong>What has already run</strong> (all recorded in the project's own logs):</p>
+<ul>
+<li>It <strong>boots, runs and shuts down cleanly</strong> on All the Mods 10 — 451 mods — and earlier on a 212-mod pack. A bytecode verifier confirms its patches survived every other mod's mixins.</li>
+<li>It <strong>ticks regions on several threads at once</strong>: up to 2.36× in a headless test with three regions, and 2.44 <code>dispatchParallelism</code> over 50 minutes on 451 mods with a real client flying through ungenerated terrain.</li>
+<li>It has run with <strong>real clients</strong>: a 50-minute ATM10 session, two-player sessions, and a three-player evening on a 6-vCPU server run by a third party.</li>
+<li>It survived <strong>stress runs</strong> of up to 105 minutes with TNT, mob herds, cross-dimension transfers and constant region merging and splitting, with no ownership violations beyond the few documented in <a href="findings.html#f13">F13</a>.</li>
+<li>Defects the testing found were <strong>fixed and re-measured</strong>: a hidden 14.7 ms sleep in every tick barrier (−92 % barrier time), write-only region inboxes, a partition that never shrank, a wrong entity-tracking index, and a <code>PoiManager</code> data race.</li>
+<li>With parallel ticking <strong>off</strong> — the default — the server ticks sequentially like vanilla NeoForge, with ownership checks on top.</li>
+</ul>
+<p><strong>What is still missing before it is fully playable:</strong></p>
+<ul>
+<li><strong>A long run in parallel mode with many real players</strong>, spread far apart, for hours. That is the case the design exists for, and it has never been measured. The longest session with a real client is 50 minutes.</li>
+<li><strong>Re-testing after the outside crash.</strong> The three-player run crashed in <code>PoiManager</code> before it returned any numbers. The race was then counted and repaired (<a href="findings.html#f14">F14</a>, <a href="findings.html#f15">F15</a>), but the repair was never run with players.</li>
+<li><strong>Linux.</strong> Never run there — the platform most servers use. The headline performance gain is a Windows timer artefact of the old code.</li>
+<li><strong>Unfinished safety work.</strong> <code>StructureCheck</code> and <code>Raids</code> are repaired but were never exercised under load; <code>GameEventDispatcher</code> and <code>EndDragonFight</code> are identified but untouched. Piston machines across region borders and player dimension changes under load are untested.</li>
+<li><strong>Strict by design.</strong> <code>STRICT</code> ownership throws on the first violation, and the tracker shadow stops the server when it disagrees with vanilla — useful for testing, wrong for a live server. The boot guard refuses Lithium, VMP, Krypton, ModernFix and similar mods unless overridden (C2ME is handled by shims).</li>
+<li><strong>Distribution.</strong> It is a fork of NeoForge with its own installer, whose version number changes on every build. Only private test bundles were made — build it from source.</li>
+</ul>
+<p>Until those close, the project's own advice for a server people actually play on is <code>-Dneoforge.tessera.parallel=false</code>.</p>
+
+<h2 id="continue">Picking it up</h2>
+<p>The point of publishing all of this is that someone can take it and keep going. Everything needed to build is in this repository — see <a href="build.html#get">Build &amp; run</a>. The project's own handover lists the open work in priority order; the short version is the “missing” list above. Start with <a href="docs.html?d=HANDOVER_PHASE_3">HANDOVER_PHASE_3</a> §9 (the method), distrust every green run whose detector has not been shown to fire, and measure on Linux before believing any speed-up. The <a href="findings.html">findings</a> are the map of where the traps are.</p>
+
+<h2 id="authors">Author</h2>
+<p><strong>EpicSkydex</strong> — author and maintainer. A third party, unnamed here, ran the multiplayer test and supplied the crash reports behind <a href="findings.html#f14">F14</a>.</p>
+
+<h2 id="status">Status</h2>
+<p><strong>Work in progress.</strong> Last engineering commit: 2026-08-07 (engine <code>fc6d2c43c</code>, companion <code>87f26e2</code>). Stage 0 of the plan is built; Stage 2 (independent region clocks) was never started.</p>
+
+<h2 id="repos">What is in this repository</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Folder</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td><code>engine/</code></td><td>The complete engine: the NeoForge 1.21.1 fork with Tessera (3,686 files, builds with <code>./gradlew</code>). Source of <code>EpicSkydex/Tessera-NeoForge-1.21.1</code>, branch <code>server-engine/stage-0</code> at <code>fc6d2c43c</code>, upstream base <code>neoforged/NeoForge</code> <code>127d502d9</code>.</td></tr>
+<tr><td><code>companion/</code></td><td>The companion mod (<code>/tessera</code> commands, optimizer guard, bytecode verifier, C2ME shims), commit <code>87f26e2</code>. The third-party MixinSquared jar is not included.</td></tr>
+<tr><td><code>legacy/asyncengine/</code></td><td>The abandoned predecessor, kept for reference — the approach Tessera replaced (<a href="findings.html#f01">F01</a>). Sources only.</td></tr>
+<tr><td><code>deploy/</code></td><td>Launch script and configuration examples from the Phase 3 release package.</td></tr>
+<tr><td><code>downloads/</code></td><td>The engine's changes as a single patch against NeoForge <code>127d502d9</code> (code only; applies cleanly).</td></tr>
+<tr><td>this website</td><td><code>*.html</code>, <code>assets/</code>, <code>tools/</code> — generated with <code>python tools/make_manifest.py &amp;&amp; python tools/build_site.py</code>.</td></tr>
+</tbody></table></div>
+<p>Edits made to the exported files: two third-party player names replaced by placeholders; the companion's <code>engine_fork_dir</code> now points at <code>../engine</code> and its <code>mod_license</code> reads <code>LGPL-2.1-only</code>; source zips and jars omitted. Nothing else was changed.</p>
+
+<h2 id="licence">Licence</h2>
+<p>Everything in this repository is licensed under the <strong>GNU Lesser General Public License v2.1</strong> (<code>LICENSE</code>), the licence of NeoForge, of which the engine is a derivative. That covers the engine, the companion mod, the legacy predecessor and this website's own code. Bundled third-party code keeps its own licence: <a href="https://highlightjs.org/">highlight.js</a> 11.9.0 (BSD-3-Clause) and <a href="https://marked.js.org/">marked</a> 12.0.2 (MIT) in <code>assets/vendor/</code>. The patches contain surrounding lines of Minecraft code, exactly as NeoForge's own public repository does; see the Minecraft EULA.</p>
+
+<h2 id="affiliation">Affiliation</h2>
+<p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Not affiliated with NeoForged. Mod names — Lithium, C2ME, VMP, Krypton, ModernFix, Create, Immersive Engineering, Ice and Fire, Neruina, MixinSquared, Placebo, Sable, LagShield, All the Mods 10 — belong to their authors and are used only to describe measured technical interactions. Several of those projects' own ideas (Lithium's active navigations, VMP's tracker index, C2ME's chunk system) are discussed as things the engine <em>re-implements or conflicts with</em>; none of their code is included here.</p>
+</div>
+
+</div></main>
+<footer class="site"><div class="container">
+<div class="cols">
+<div><h4>Tessera</h4><p>A regionised, multithreaded server engine for NeoForge 1.21.1 — by EpicSkydex. Work in progress, not fully playable yet; last engineering commit 2026-08-07.</p><p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft, and not affiliated with NeoForged.</p></div>
+<div><h4>Explore</h4><p><a href="index.html">Overview</a><br><a href="architecture.html">Architecture</a><br><a href="findings.html">Findings</a><br><a href="measurements.html">Measurements</a><br><a href="compatibility.html">Mods</a><br><a href="timeline.html">Timeline</a><br><a href="source.html">Source</a><br><a href="docs.html">Documents</a><br><a href="build.html">Build & run</a><br><a href="about.html">About</a></p></div>
+<div><h4>Take it with you</h4><p><a href="downloads/tessera-vs-neoforge-1.21.1.patch">Engine patch vs NeoForge 1.21.1</a> (code only)<br><a href="source.html">Browse every source file</a><br><a href="about.html#licence">Licence</a><br>Site assembled 2026-12-01</p></div>
+</div></div></footer>
+<script src="assets/site.js?v=64d1f9bd"></script>
+
+</body>
+</html>

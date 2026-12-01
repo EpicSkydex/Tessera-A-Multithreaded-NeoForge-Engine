@@ -1,0 +1,66 @@
+--- a/net/minecraft/world/ticks/LevelTicks.java
++++ b/net/minecraft/world/ticks/LevelTicks.java
+@@ -33,8 +_,12 @@
+             .compare(p_193246_.peek(), p_193247_.peek());
+     private final LongPredicate tickCheck;
+     private final Supplier<ProfilerFiller> profiler;
+-    private final Long2ObjectMap<LevelChunkTicks<T>> allContainers = new Long2ObjectOpenHashMap<>();
+-    private final Long2LongMap nextTickForContainer = Util.make(new Long2LongOpenHashMap(), p_193262_ -> p_193262_.defaultReturnValue(Long.MAX_VALUE));
++    // Tessera: both are level-wide and both are reached from schedule(), which any mob AI enters by
++    // scheduling a block tick - an enderman placing a block, a silverfish infesting one - on whichever
++    // worker is ticking the mob. The sweep in collectTicks is not the hazard, because level-wide
++    // phases are exclusive of region ticking; worker against worker is. Declared types unchanged.
++    private final Long2ObjectMap<LevelChunkTicks<T>> allContainers = new net.neoforged.neoforge.tessera.state.ConcurrentLong2ObjectMap<>();
++    private final Long2LongMap nextTickForContainer = Util.make(new net.neoforged.neoforge.tessera.state.ConcurrentLong2LongMap(), p_193262_ -> p_193262_.defaultReturnValue(Long.MAX_VALUE));
+     private final Queue<LevelChunkTicks<T>> containersToTick = new PriorityQueue<>(CONTAINER_DRAIN_ORDER);
+     private final Queue<ScheduledTick<T>> toRunThisTick = new ArrayDeque<>();
+     private final List<ScheduledTick<T>> alreadyRunThisTick = new ArrayList<>();
+@@ -72,6 +_,13 @@
+ 
+     @Override
+     public void schedule(ScheduledTick<T> p_193252_) {
++        // Tessera: this used to call ensureOwnedByTickThread, which asks whether the caller holds
++        // ANY region - a question every worker answers yes to, so the check could not fail. It was
++        // the same mistake as reaching for ensureOwned(Level) on the POI graph, and it sat here
++        // unnoticed for exactly as long. The question worth asking is whether the chunk being
++        // scheduled is the caller's own, because that is what makes the level-wide maps below safe
++        // to share.
++        net.neoforged.neoforge.tessera.Tessera.requireOwnChunk("scheduled tick queue", ChunkPos.asLong(p_193252_.pos())); // Neo: server engine - scheduled block/fluid tick queues
+         long i = ChunkPos.asLong(p_193252_.pos());
+         LevelChunkTicks<T> levelchunkticks = this.allContainers.get(i);
+         if (levelchunkticks == null) {
+@@ -181,15 +_,27 @@
+     }
+ 
+     private void runCollectedTicks(BiConsumer<BlockPos, T> p_193273_) {
+-        while (!this.toRunThisTick.isEmpty()) {
+-            ScheduledTick<T> scheduledtick = this.toRunThisTick.poll();
+-            if (!this.toRunThisTickSet.isEmpty()) {
+-                this.toRunThisTickSet.remove(scheduledtick);
++        // Neo: server engine - scheduled ticks mutate the blocks they name, so each runs under the
++        // claim covering it. Collection above stays level-wide: it is queue bookkeeping and touches
++        // no world state. The loop body below is vanilla's, unchanged.
++        for (net.neoforged.neoforge.tessera.tick.RegionTickLoop.Group<ScheduledTick<T>> tesseraGroup : net.neoforged.neoforge.tessera.tick.RegionTickLoop.groupByChunk(
++                this.toRunThisTick, t -> net.minecraft.world.level.ChunkPos.asLong(t.pos().getX() >> 4, t.pos().getZ() >> 4))) {
++            tesseraGroup.enter();
++            try {
++                for (ScheduledTick<T> scheduledtick : tesseraGroup.items()) {
++                    if (!this.toRunThisTickSet.isEmpty()) {
++                        this.toRunThisTickSet.remove(scheduledtick);
++                    }
++
++                    this.alreadyRunThisTick.add(scheduledtick);
++                    p_193273_.accept(scheduledtick.pos(), scheduledtick.type());
++                }
++            } finally {
++                tesseraGroup.exit();
+             }
+-
+-            this.alreadyRunThisTick.add(scheduledtick);
+-            p_193273_.accept(scheduledtick.pos(), scheduledtick.type());
+         }
++
++        this.toRunThisTick.clear();
+     }
+ 
+     private void cleanupAfterTick() {

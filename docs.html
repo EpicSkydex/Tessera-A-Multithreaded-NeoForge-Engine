@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Documents — Tessera</title>
+<meta name="description" content="The nine original design and handover documents of the Tessera project, rendered unchanged — the primary record behind every claim on this site.">
+<meta property="og:title" content="Documents — Tessera">
+<meta property="og:description" content="The nine original design and handover documents of the Tessera project, rendered unchanged — the primary record behind every claim on this site.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css?v=3184eb00">
+<script>try{var t=localStorage.getItem("tessera-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="docs">
+<header class="site"><div class="container">
+<div class="titlebar">
+<a class="brand" href="index.html"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="19" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="10" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/></svg><span><span class="owner">EpicSkydex</span> <span class="slash">/</span> <strong>Tessera</strong></span></a>
+<span class="Label wip">Work in progress</span>
+<span class="spacer"></span>
+<button class="theme-btn" id="theme" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">◐</button>
+</div>
+<nav class="main" aria-label="Main"><a href="index.html">Overview</a><a href="architecture.html">Architecture</a><a href="findings.html">Findings <span class="counter">25</span></a><a href="measurements.html">Measurements</a><a href="compatibility.html">Mods</a><a href="timeline.html">Timeline</a><a href="source.html">Source <span class="counter">212</span></a><a href="docs.html" aria-current="page">Documents <span class="counter">9</span></a><a href="build.html">Build & run</a><a href="about.html">About</a></nav>
+</div></header>
+<main><div class="container">
+<div class="flash" role="note"><strong>Work in progress — not fully playable yet.</strong> It already boots and ticks a 451-mod pack in parallel in tests, but it has not been proven in long real-player sessions, so it is not ready for a production server. <a href="about.html#read-first">What works and what does not →</a></div>
+<p class="kicker">Primary record</p>
+<h1>Original documents</h1>
+<p class="lede">The project's own handovers and design documents, exactly as committed. Every finding and number on this site comes from these (or from the git history). They were written as handovers for whoever picks the work up next, so they are blunt about what was wrong.</p>
+
+<div class="callout warn"><span class="title">Two things to know</span>
+They use the engine's older names in places — <code>ServerEngine</code> / <code>serverengine</code> became <code>Tessera</code> / <code>tessera</code> on 2026-07-30. One document, <em>HANDOVER_SESSION_2026-08-06</em>, is in German (it was a note to the next chat, not a deliverable); everything else is English.</div>
+
+<div class="viewer" id="viewer">
+  <aside class="side" aria-label="Documents">
+    <ul class="doclist" id="doclist"><li class="muted small">Loading…</li></ul>
+  </aside>
+  <article class="doc" id="doc" aria-live="polite"><p class="muted">Choose a document.</p></article>
+</div>
+<noscript><p class="callout warn">The document viewer needs JavaScript. The raw Markdown files are plain files in <code>engine/</code> — start with <a href="engine/TESSERA.md">TESSERA.md</a>.</p></noscript>
+
+</div></main>
+<footer class="site"><div class="container">
+<div class="cols">
+<div><h4>Tessera</h4><p>A regionised, multithreaded server engine for NeoForge 1.21.1 — by EpicSkydex. Work in progress, not fully playable yet; last engineering commit 2026-08-07.</p><p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft, and not affiliated with NeoForged.</p></div>
+<div><h4>Explore</h4><p><a href="index.html">Overview</a><br><a href="architecture.html">Architecture</a><br><a href="findings.html">Findings</a><br><a href="measurements.html">Measurements</a><br><a href="compatibility.html">Mods</a><br><a href="timeline.html">Timeline</a><br><a href="source.html">Source</a><br><a href="docs.html">Documents</a><br><a href="build.html">Build & run</a><br><a href="about.html">About</a></p></div>
+<div><h4>Take it with you</h4><p><a href="downloads/tessera-vs-neoforge-1.21.1.patch">Engine patch vs NeoForge 1.21.1</a> (code only)<br><a href="source.html">Browse every source file</a><br><a href="about.html#licence">Licence</a><br>Site assembled 2026-12-01</p></div>
+</div></div></footer>
+<script src="assets/site.js?v=64d1f9bd"></script>
+<script src="assets/vendor/highlight.bundle.min.js"></script>
+<script src="assets/vendor/marked.min.js"></script>
+<script src="assets/docs.js?v=5bb2a288"></script>
+</body>
+</html>

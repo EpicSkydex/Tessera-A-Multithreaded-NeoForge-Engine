@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Measurements — Tessera</title>
+<meta name="description" content="Every recorded Tessera measurement in one place — crossover curve, the barrier sleep A/B, soaks, GC, the POI repair — with an honest table of what is proven and what is not.">
+<meta property="og:title" content="Measurements — Tessera">
+<meta property="og:description" content="Every recorded Tessera measurement in one place — crossover curve, the barrier sleep A/B, soaks, GC, the POI repair — with an honest table of what is proven and what is not.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css?v=3184eb00">
+<script>try{var t=localStorage.getItem("tessera-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="measurements">
+<header class="site"><div class="container">
+<div class="titlebar">
+<a class="brand" href="index.html"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="19" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="10" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/></svg><span><span class="owner">EpicSkydex</span> <span class="slash">/</span> <strong>Tessera</strong></span></a>
+<span class="Label wip">Work in progress</span>
+<span class="spacer"></span>
+<button class="theme-btn" id="theme" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">◐</button>
+</div>
+<nav class="main" aria-label="Main"><a href="index.html">Overview</a><a href="architecture.html">Architecture</a><a href="findings.html">Findings <span class="counter">25</span></a><a href="measurements.html" aria-current="page">Measurements</a><a href="compatibility.html">Mods</a><a href="timeline.html">Timeline</a><a href="source.html">Source <span class="counter">212</span></a><a href="docs.html">Documents <span class="counter">9</span></a><a href="build.html">Build & run</a><a href="about.html">About</a></nav>
+</div></header>
+<main><div class="container">
+<div class="flash" role="note"><strong>Work in progress — not fully playable yet.</strong> It already boots and ticks a 451-mod pack in parallel in tests, but it has not been proven in long real-player sessions, so it is not ready for a production server. <a href="about.html#read-first">What works and what does not →</a></div>
+<p class="kicker">Evidence</p>
+<h1>Measurements</h1>
+<p class="lede">Numbers as the project's own logs and handovers recorded them. They were not re-run for this site, and nobody outside the project audited them.</p>
+
+<div class="callout warn"><span class="title">Read the numbers with these limits</span>
+<ul>
+<li><strong>One host.</strong> Windows 11, 24 logical cores (23 region workers), headless, driven over RCON. <strong>Never run on Linux.</strong> The −92 % barrier result is a Windows timer-resolution result; on Linux the gain is expected to be a fraction of it.</li>
+<li><strong>Synthetic load.</strong> Herds, command-block churn, scripted teleports and force-loaded areas — plus one AFK player carried through ungenerated terrain. Until 2026-08-06 the synthetic loads used passive mobs (cows, pigs) that have no village-walking goal, which is why an entire class of defects was invisible.</li>
+<li><strong>Almost never more than two players, never for hours.</strong> The longest session with a real client is 50 minutes, one AFK player. The one outside run (three players, a VPS) crashed before it measured anything.</li>
+<li><strong>Everything before 2026-08-06 went through a 14.7 ms sleep</strong> in the barrier (<a href="findings.html#f18">F18</a>). Not wrong, but pessimistic by an unknown amount.</li>
+</ul></div>
+
+<h2 id="proven">Proven and not proven</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Claim</th><th>Status</th><th>What was measured</th></tr></thead>
+<tbody>
+<tr><td>Ownership under parallel load</td><td><span class="tag ok">proven*</span></td><td>6.19 billion owned chunk reads vs 25 030 foreign; 0 violations in 1 616 902 checks over two unattended soaks (200 cycles, 105 min). *The checks were pointed at block writes — they could not see the PoiManager race (<a href="findings.html#f14">F14</a>).</td></tr>
+<tr><td>Ownership on 451 mods</td><td><span class="tag ok">proven</span></td><td>1 912 969 checks, 0 violations; 139 M owned reads vs 222 foreign</td></tr>
+<tr><td>Ownership on 451 mods, moving 50 minutes</td><td><span class="tag mid">1 violation</span></td><td>536 177 980 owned reads, 3 misses; <strong>1 violation of 36 620 678 checks</strong> (a growing plant's drop — <a href="findings.html#f13">F13</a>); 32 splits, 0 deferred, 0 partition defects</td></tr>
+<tr><td>Cross-region inbox delivery</td><td><span class="tag ok">proven</span></td><td>276 250 posted, 276 250 delivered (was 0 of 1 023 655)</td></tr>
+<tr><td>Partition membership</td><td><span class="tag ok">proven</span></td><td>admission and release on one predicate; 400 cycles return to the exact starting shape every time</td></tr>
+<tr><td>Entity-tracking index migration</td><td><span class="tag ok">proven</span></td><td>3 636 merges and 3 636 split moves over 404 unattended cycles — exactly 9 per split, predicted before the run</td></tr>
+<tr><td>Tracker shadow agrees with vanilla</td><td><span class="tag ok">proven</span></td><td>one player 742 959 comparisons; two players, whole session <strong>966 508 comparisons, 0 divergences</strong>, 701 transitions, 227 retirements, four real splits</td></tr>
+<tr><td>What the barrier's time is made of</td><td><span class="tag ok">proven</span></td><td>pump + probe + parked + named residual sum to the whole; 220 718 pumped tasks = 0.8 % of it</td></tr>
+<tr><td>Parallelism on 451 mods</td><td><span class="tag ok">measured</span></td><td><code>dispatchParallelism</code> 2.44 (<code>parallelism</code> 1.84) over 50 min of continuous chunk generation; 65 893 barriers, 97 % without a park</td></tr>
+<tr><td>Modpack viability</td><td><span class="tag ok">measured</span></td><td>ATM10, 451 mods boots, runs and shuts down clean; 19 call sites verified, 0 deleted</td></tr>
+<tr><td>Level-wide POI state under two regions</td><td><span class="tag ok">repaired &amp; exercised</span></td><td>5 538 915 accesses, 0 outside the claim; level-wide violations 5 545 454 → 0</td></tr>
+<tr><td><strong>Tessera on Linux</strong></td><td><span class="tag no">never run</span></td><td>—</td></tr>
+<tr><td><strong>Many players, far apart, for hours</strong></td><td><span class="tag no">never measured</span></td><td>attempted 2026-08-06 by a third party; no numbers returned</td></tr>
+<tr><td>Why the curve falls above ~609 µs</td><td><span class="tag no">unexplained</span></td><td><code>parallelism</code> peaks at 2.36 and declines; region imbalance is a suspect, not a finding</td></tr>
+<tr><td>Piston machines across a region border</td><td><span class="tag no">untested</span></td><td>needs a real client; four layouts built, none flew</td></tr>
+<tr><td><code>StructureCheck</code>, <code>Raids</code> repairs</td><td><span class="tag no">not exercised</span></td><td>need fresh chunk generation and a Bad-Omen raid respectively</td></tr>
+<tr><td><code>GameEventDispatcher</code>, <code>EndDragonFight</code></td><td><span class="tag no">not repaired</span></td><td>identified, never measured</td></tr>
+<tr><td>Spawn-delivery violations</td><td><span class="tag mid">intermittent</span></td><td>1–19 per run against millions of checks; three distinct mechanisms attributed, none fixed</td></tr>
+<tr><td>Long runs with real players</td><td><span class="tag no">never</span></td><td>longest: 50 min, one moving player</td></tr>
+</tbody></table></div>
+
+<h2 id="crossover">Where does dispatching start to pay?</h2>
+<p>Two players parked 5 657 blocks apart in the mod-free “clean room”, entity load raised in steps, 150 s and 3 000 barriers each. With the old park the break-even looked like ~5 ms of entity CPU per region per tick. After the spin fix the lowest rung the harness can produce reads exactly 1.00 and everything above gains.</p>
+<figure class="chart"><svg viewBox="0 0 720 330" role="img" aria-label="Parallelism against entity CPU per region, before and after the barrier sleep was removed"><line class="grid-l" x1="52" x2="704" y1="282.0" y2="282.0"/><text class="lbl" x="44" y="286.0" text-anchor="end">0.0</text><line class="grid-l" x1="52" x2="704" y1="236.6" y2="236.6"/><text class="lbl" x="44" y="240.6" text-anchor="end">0.5</text><line class="grid-l" x1="52" x2="704" y1="191.3" y2="191.3"/><text class="lbl" x="44" y="195.3" text-anchor="end">1.0</text><line class="grid-l" x1="52" x2="704" y1="145.9" y2="145.9"/><text class="lbl" x="44" y="149.9" text-anchor="end">1.5</text><line class="grid-l" x1="52" x2="704" y1="100.6" y2="100.6"/><text class="lbl" x="44" y="104.6" text-anchor="end">2.0</text><line class="grid-l" x1="52" x2="704" y1="55.2" y2="55.2"/><text class="lbl" x="44" y="59.2" text-anchor="end">2.5</text><line class="axis" x1="52.0" x2="52.0" y1="282" y2="287"/><text class="lbl" x="52.0" y="301" text-anchor="middle">200</text><line class="axis" x1="204.7" x2="204.7" y1="282" y2="287"/><text class="lbl" x="204.7" y="301" text-anchor="middle">500</text><line class="axis" x1="320.2" x2="320.2" y1="282" y2="287"/><text class="lbl" x="320.2" y="301" text-anchor="middle">1,000</text><line class="axis" x1="435.8" x2="435.8" y1="282" y2="287"/><text class="lbl" x="435.8" y="301" text-anchor="middle">2,000</text><line class="axis" x1="588.5" x2="588.5" y1="282" y2="287"/><text class="lbl" x="588.5" y="301" text-anchor="middle">5,000</text><line class="axis" x1="704.0" x2="704.0" y1="282" y2="287"/><text class="lbl" x="704.0" y="301" text-anchor="middle">10,000</text><line class="axis" x1="52" x2="704" y1="282" y2="282"/><line x1="52" x2="704" y1="191.3" y2="191.3" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="6 4"/><text class="lbl" x="700" y="185.3" text-anchor="end" style="fill:var(--red)">1.0 = no better than ticking serially</text><text class="lbl" x="378.0" y="322" text-anchor="middle">entity CPU per region per tick (µs, log scale)</text><text class="lbl" transform="translate(14 155.0) rotate(-90)" text-anchor="middle">parallelism</text><path d="M439.1 226.7 L464.1 240.3 L506.9 217.6 L581.4 200.4 L672.9 153.2" fill="none" stroke="var(--r1)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="439.1" cy="226.7" r="4.2" fill="var(--r1)"><title>2,041 µs → 0.61</title></circle><circle cx="464.1" cy="240.3" r="4.2" fill="var(--r1)"><title>2,370 µs → 0.46</title></circle><circle cx="506.9" cy="217.6" r="4.2" fill="var(--r1)"><title>3,065 µs → 0.71</title></circle><circle cx="581.4" cy="200.4" r="4.2" fill="var(--r1)"><title>4,792 µs → 0.9</title></circle><circle cx="672.9" cy="153.2" r="4.2" fill="var(--r1)"><title>8,296 µs → 1.42</title></circle><text class="ttl" x="696" y="36" text-anchor="end" style="fill:var(--r1)">before: barrier parked 14.7 ms per tick (HANDOVER §4k)</text><path d="M117.3 191.3 L132.4 146.8 L120.7 87.9 L237.6 67.9 L361.3 123.2 L479.5 116.0" fill="none" stroke="var(--r0)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="117.3" cy="191.3" r="4.2" fill="var(--r0)"><title>296 µs → 1.0</title></circle><circle cx="132.4" cy="146.8" r="4.2" fill="var(--r0)"><title>324 µs → 1.49</title></circle><circle cx="120.7" cy="87.9" r="4.2" fill="var(--r0)"><title>302 µs → 2.14</title></circle><circle cx="237.6" cy="67.9" r="4.2" fill="var(--r0)"><title>609 µs → 2.36</title></circle><circle cx="361.3" cy="123.2" r="4.2" fill="var(--r0)"><title>1,279 µs → 1.75</title></circle><circle cx="479.5" cy="116.0" r="4.2" fill="var(--r0)"><title>2,600 µs → 1.83</title></circle><text class="ttl" x="696" y="54" text-anchor="end" style="fill:var(--r0)">after: spin, then park (HANDOVER §4l)</text><text class="lbl" x="246.6" y="71.9" text-anchor="start">peak 2.36 (60 mobs/site)</text></svg><figcaption>Orange: before — each barrier slept ~14.7 ms. Teal: after — spin, then park. Points are joined in the order the load steps were run (they are not sorted by x — entity CPU per region does not rise monotonically with the step). The dashed line is “no better than serial”. Peak 2.36 against a ceiling of 3.0 with three regions. The curve is not monotonic and nobody knows why; and the early rungs vary the <em>number of regions holding entities</em> more than the work per region. Source: HANDOVER_PHASE_3 §4k and §4l.</figcaption></figure>
+
+<h2 id="ab">The A/B that found the sleep</h2>
+<p>One server, one world, one load — with the load asserted equal before the comparison counted. 120 s each, 4 800 region tasks in both.</p>
+<figure class="chart"><svg viewBox="0 0 720 262" role="img" aria-label="A/B comparison of the barrier with and without the spin"><rect x="190" y="10" width="12" height="12" rx="3" fill="var(--r1)"/><text class="lbl" x="208" y="20">no spin (barrier parks)</text><rect x="380" y="10" width="12" height="12" rx="3" fill="var(--r0)"/><text class="lbl" x="398" y="20">spin, then park</text><text x="178" y="70" text-anchor="end" style="font-size:13px;font-weight:600">barrier wall time (ms)</text><rect x="190" y="40" width="420.0" height="22" rx="4" fill="var(--r1)"/><text x="618.0" y="55" style="font-size:12px;font-variant-numeric:tabular-nums">35,352.7</text><rect x="190" y="68" width="32.9" height="22" rx="4" fill="var(--r0)"/><text x="230.9" y="83" style="font-size:12px;font-variant-numeric:tabular-nums">2,772.6</text><text x="178" y="144" text-anchor="end" style="font-size:13px;font-weight:600">parks (count)</text><rect x="190" y="114" width="420.0" height="22" rx="4" fill="var(--r1)"/><text x="618.0" y="129" style="font-size:12px;font-variant-numeric:tabular-nums">2,402</text><rect x="190" y="142" width="14.2" height="22" rx="4" fill="var(--r0)"/><text x="212.2" y="157" style="font-size:12px;font-variant-numeric:tabular-nums">81</text><text x="178" y="218" text-anchor="end" style="font-size:13px;font-weight:600">parallelism</text><rect x="190" y="188" width="35.3" height="22" rx="4" fill="var(--r1)"/><text x="233.3" y="203" style="font-size:12px;font-variant-numeric:tabular-nums">0.09</text><rect x="190" y="216" width="420.0" height="22" rx="4" fill="var(--r0)"/><text x="618.0" y="231" style="font-size:12px;font-variant-numeric:tabular-nums">1.07</text></svg><figcaption>Barrier wall time −92.2 % for 1.2 % of one core (1 441.6 ms of spin in a 120 s window). Across the whole follow-up crossover run, 16 436 of 22 914 barriers never parked and the parks that remained fell from 14 730 µs to 960 µs. Entity CPU was 3 132.8 → 2 955.8 ms, i.e. the work itself did not change.</figcaption></figure>
+
+<h2 id="atm">Fifty minutes on 451 mods</h2>
+<p>One player, AFK, carried in spectator mode through ground that had never been generated — 56 640 blocks in 1 180 steps — with mob spawning on and a second populated region held on force-loaded ground so the barrier had something to dispatch.</p>
+<figure class="chart"><svg viewBox="0 0 720 190" role="img" aria-label="What 289,787 ms of barrier wall time was made of over 50 minutes on 451 mods"><rect x="12.0" y="14" width="426.2" height="42" rx="5" fill="var(--r0)"><title>spinning: 178,071 ms</title></rect><text x="225.8" y="40" text-anchor="middle" style="font-size:12px;font-weight:700;fill:#fff">61.4%</text><rect x="439.7" y="14" width="169.6" height="42" rx="5" fill="var(--r1)"><title>pump (chunk work for blocked workers): 71,222 ms</title></rect><text x="525.2" y="40" text-anchor="middle" style="font-size:12px;font-weight:700;fill:#fff">24.6%</text><rect x="610.7" y="14" width="48.4" height="42" rx="5" fill="var(--r2)"><title>submit / scan / drain: 20,770 ms</title></rect><rect x="660.6" y="14" width="24.1" height="42" rx="5" fill="var(--r4)"><title>probing (asked, nothing there): 10,650 ms</title></rect><rect x="686.2" y="14" width="20.3" height="42" rx="5" fill="var(--r3)"><title>parked: 9,074 ms</title></rect><rect x="12" y="73" width="13" height="13" rx="3" fill="var(--r0)"/><text x="32" y="84" style="font-size:12.5px">spinning — <tspan style="font-variant-numeric:tabular-nums">178,071 ms (61.4%)</tspan></text><rect x="362" y="73" width="13" height="13" rx="3" fill="var(--r1)"/><text x="382" y="84" style="font-size:12.5px">pump (chunk work for blocked workers) — <tspan style="font-variant-numeric:tabular-nums">71,222 ms (24.6%)</tspan></text><rect x="12" y="99" width="13" height="13" rx="3" fill="var(--r2)"/><text x="32" y="110" style="font-size:12.5px">submit / scan / drain — <tspan style="font-variant-numeric:tabular-nums">20,770 ms (7.2%)</tspan></text><rect x="362" y="99" width="13" height="13" rx="3" fill="var(--r4)"/><text x="382" y="110" style="font-size:12.5px">probing (asked, nothing there) — <tspan style="font-variant-numeric:tabular-nums">10,650 ms (3.7%)</tspan></text><rect x="12" y="125" width="13" height="13" rx="3" fill="var(--r3)"/><text x="32" y="136" style="font-size:12.5px">parked — <tspan style="font-variant-numeric:tabular-nums">9,074 ms (3.1%)</tspan></text></svg><figcaption>What 289 787 ms of barrier wall time consisted of. <code>parallelism</code> 1.84, <code>dispatchParallelism</code> 2.44, <code>pumpShare</code> 24.6 %: the first run in which the barrier split mattered materially. The spin budget oscillated between 3.86 and 10.00 ms on its own and settled near 5–6 ms; spin resolved 63 894 of 65 893 barriers (97 %).</figcaption></figure>
+
+<h2 id="runs">Reference runs</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Date</th><th>Setup</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>2026-07-28</td><td>mod-free clean room, 4 m 59 s under load, STRICT</td><td>0 violations in 3 256 782 checks; 1 337 090 542 owned reads, 5 foreign; 4 438 barriers over 13 314 region tasks</td></tr>
+<tr><td>2026-07-29</td><td>212 mods, 13 m 30 s, STRICT + parallel, C2ME shims</td><td>1 174 574 owned reads; 615 barriers over 1 230 tasks; 0 violations in 675 301 checks (baseline it replaced: 0 reads, 0 barriers, 825 checks)</td></tr>
+<tr><td>2026-07-30</td><td>4 mods, four force-loaded regions >256 blocks apart, 7 m 41 s</td><td>7 918 barriers over 31 594 tasks (3.99 regions/barrier); 62 908 220 owned reads, 400 foreign; 416 transfers, 416 completed; 0 violations in 2 128 429 checks</td></tr>
+<tr><td>2026-07-31</td><td>ATM10, tracker shadow, one player, build 21.1.281</td><td>25 341 section comparisons agreed; 81 sections seeded on adoption; 0 violations in 945 081 checks (previous runs reported 0 comparisons)</td></tr>
+<tr><td>2026-08-01</td><td>soak with the merge/split corridor, 400 cycles, 53.5 min</td><td>merged 3 636, split moves 3 636, retired 404; 15 549 barriers; 156 M owned reads, 0 foreign; 742 959 comparisons, 0 divergences; 0 violations in 129 838 checks</td></tr>
+<tr><td>2026-08-01</td><td>unattended soak, 200 cycles / 105 min (incl. ~150 000 TNT, cross-dimension transfers)</td><td>6.19 G owned reads, 25 030 foreign; 121 715 barriers over 694 652 tasks; 0 violations in 1 616 902 checks</td></tr>
+<tr><td>2026-08-02</td><td>clean room, two accounts 5 657 blocks apart, 5 min</td><td>165 810 shadow comparisons, 0 divergences; <code>parallelism</code> 0.61 (explained 2026-08-06)</td></tr>
+<tr><td>2026-08-06</td><td>barrier A/B, then 50 min on 451 mods, then two-village POI runs</td><td>see the charts above and <a href="findings.html#f15">F15</a></td></tr>
+</tbody></table></div>
+
+<h2 id="gc">Garbage collection</h2>
+<div class="tablewrap"><table>
+<thead><tr><th></th><th>boot (451 mods loading)</th><th>steady state</th></tr></thead>
+<tbody>
+<tr><td>pauses</td><td class="num">164</td><td class="num">11 in 227 s</td></tr>
+<tr><td>p50 / max</td><td class="num">13.2 ms / 108.7 ms</td><td class="num">16.3 ms / <strong>770.8 ms</strong></td></tr>
+<tr><td>share of wall time</td><td class="num">1.41 %</td><td class="num"><strong>0.40 %</strong></td></tr>
+<tr><td>allocation reclaimed</td><td class="num">~507 MB/s</td><td class="num">~61 MB/s</td></tr>
+</tbody></table></div>
+<p>A single Full GC of 770 ms — fifteen ticks — appeared in both runs. The question is pauses, not allocation.</p>
+
+<h2 id="summary">How to read the shutdown summary</h2>
+<p>The shutdown summary is the product: every number exists because a null result was once misread. Read them together; individually several lie.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Line</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td><code>N barrier(s) over M region task(s)</code></td><td>Read first. <strong>Zero means no worker ran and nothing about parallelism was tested</strong>, whatever else the run says.</td></tr>
+<tr><td>owned (direct) / foreign (blocking hand-off) chunk reads</td><td>Foreign reads are the deadlock path; they must be few and must fall back. Owned reads of 0 means a mod replaced the fast path (<a href="findings.html#f07">F07</a>).</td></tr>
+<tr><td>chunk tasks run by the barrier for blocked workers</td><td>Non-zero: the barrier had to work. Each would have been a hang.</td></tr>
+<tr><td>entity transfers: X begun (Y on a worker), Z completed</td><td><strong>X must equal Z.</strong></td></tr>
+<tr><td>entity ticks on unowned ground / placeless ticker ticks</td><td>First must be 0 (<code>adopt</code> guarantees it). Second is Lithium's positionless placeholder tickers — separate on purpose.</td></tr>
+<tr><td>N ownership violations across M checks</td><td><strong>Zero violations across zero checks is not a pass.</strong></td></tr>
+<tr><td>level-wide checks / violations (and per structure)</td><td>A separate pair from the block-write one, deliberately: they answer a different question. A structure missing from the list is one nothing reached.</td></tr>
+<tr><td>Tracker shadow: comparisons, merged, split moves</td><td><code>0 comparisons</code> = measured nothing; <code>0 merged</code> / <code>0 split moves</code> = a migration path never ran and agreement proves nothing about it. The server prints its own warning in that case.</td></tr>
+<tr><td><code>dispatchParallelism</code> vs <code>parallelism</code></td><td>Entity CPU divided by barrier wall time with, respectively without, the pump (chunk work done for blocked workers).</td></tr>
+</tbody></table></div>
+
+</div></main>
+<footer class="site"><div class="container">
+<div class="cols">
+<div><h4>Tessera</h4><p>A regionised, multithreaded server engine for NeoForge 1.21.1 — by EpicSkydex. Work in progress, not fully playable yet; last engineering commit 2026-08-07.</p><p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft, and not affiliated with NeoForged.</p></div>
+<div><h4>Explore</h4><p><a href="index.html">Overview</a><br><a href="architecture.html">Architecture</a><br><a href="findings.html">Findings</a><br><a href="measurements.html">Measurements</a><br><a href="compatibility.html">Mods</a><br><a href="timeline.html">Timeline</a><br><a href="source.html">Source</a><br><a href="docs.html">Documents</a><br><a href="build.html">Build & run</a><br><a href="about.html">About</a></p></div>
+<div><h4>Take it with you</h4><p><a href="downloads/tessera-vs-neoforge-1.21.1.patch">Engine patch vs NeoForge 1.21.1</a> (code only)<br><a href="source.html">Browse every source file</a><br><a href="about.html#licence">Licence</a><br>Site assembled 2026-12-01</p></div>
+</div></div></footer>
+<script src="assets/site.js?v=64d1f9bd"></script>
+
+</body>
+</html>

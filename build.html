@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Build &amp; run — Tessera</title>
+<meta name="description" content="How Tessera was built and configured: the patch against NeoForge 1.21.1, the Gradle tasks, the launch flags, the /tessera commands — condensed from the project&#x27;s own handovers, with a clear warning not to run it for real.">
+<meta property="og:title" content="Build &amp; run — Tessera">
+<meta property="og:description" content="How Tessera was built and configured: the patch against NeoForge 1.21.1, the Gradle tasks, the launch flags, the /tessera commands — condensed from the project&#x27;s own handovers, with a clear warning not to run it for real.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css?v=3184eb00">
+<script>try{var t=localStorage.getItem("tessera-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>
+<body data-page="build">
+<header class="site"><div class="container">
+<div class="titlebar">
+<a class="brand" href="index.html"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="19" y="1" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r0)"/><rect x="10" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="10" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/><rect x="1" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="10" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r2)"/><rect x="19" y="19" width="7.5" height="7.5" rx="1.6" fill="var(--r1)"/></svg><span><span class="owner">EpicSkydex</span> <span class="slash">/</span> <strong>Tessera</strong></span></a>
+<span class="Label wip">Work in progress</span>
+<span class="spacer"></span>
+<button class="theme-btn" id="theme" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">◐</button>
+</div>
+<nav class="main" aria-label="Main"><a href="index.html">Overview</a><a href="architecture.html">Architecture</a><a href="findings.html">Findings <span class="counter">25</span></a><a href="measurements.html">Measurements</a><a href="compatibility.html">Mods</a><a href="timeline.html">Timeline</a><a href="source.html">Source <span class="counter">212</span></a><a href="docs.html">Documents <span class="counter">9</span></a><a href="build.html" aria-current="page">Build & run</a><a href="about.html">About</a></nav>
+</div></header>
+<main><div class="container">
+<div class="flash" role="note"><strong>Work in progress — not fully playable yet.</strong> It already boots and ticks a 451-mod pack in parallel in tests, but it has not been proven in long real-player sessions, so it is not ready for a production server. <a href="about.html#read-first">What works and what does not →</a></div>
+<p class="kicker">Reference</p>
+<h1>Build &amp; run</h1>
+<p class="lede">How the engine was built and configured while the project was active. It is documented so the work can be studied, reproduced and <strong>continued</strong> — it is not yet a deployment guide.</p>
+
+<div class="callout danger"><span class="title">Not ready for a production server</span>
+Tessera is not fully playable yet. For a server people actually play on, the project's own recommendation is still <code>-Dneoforge.tessera.parallel=false</code>. Parallel mode has not been proven in long real-player sessions or on Linux, and it intentionally crashes the server when its own invariants fail (<code>STRICT</code>, tracker shadow). Two level-wide structures reachable from mob AI are known to be unrepaired. See <a href="index.html#status">where it stands</a>.</div>
+<div class="callout warn"><span class="title">Not re-verified for this site</span>
+The instructions below are condensed from the project's handover documents. When this site was assembled (2026-12-01) the engine was <em>not rebuilt or run</em>. The one thing that was checked: the downloadable patch applies cleanly (<code>git apply --check</code>) to NeoForge <code>127d502d9</code>.</div>
+
+<div class="prose">
+<h2 id="get">1. Get the code</h2>
+<p>Everything needed to build and keep developing is in this repository — download it as a ZIP from GitHub (<em>Code → Download ZIP</em>) or clone it:</p>
+<pre><code>git clone https://github.com/EpicSkydex/Tessera-A-Multithreaded-NeoForge-Engine.git
+cd Tessera-A-Multithreaded-NeoForge-Engine</code></pre>
+<div class="tablewrap"><table><tbody>
+<tr><td><code>engine/</code></td><td>The whole engine — a NeoForge 1.21.1 fork with Tessera, 3,686 files. Build it here.</td></tr>
+<tr><td><code>companion/</code></td><td>The companion mod. Its <code>engine_fork_dir</code> already points at <code>../engine</code>.</td></tr>
+<tr><td><code>deploy/</code></td><td>A launch script, <code>user_jvm_args.txt</code> and a <code>server.properties</code> example.</td></tr>
+<tr><td><code>legacy/asyncengine/</code></td><td>The abandoned predecessor, for reference.</td></tr>
+</tbody></table></div>
+<p>The engine is a <strong>fork of NeoForge</strong>, branch <code>1.21.1</code>, at upstream commit <code>127d502d9cf0cb3eb8aa0fe22f2f93b6bdae71c6</code>. Prefer to start from upstream? Everything Tessera changed is one patch that applies cleanly to that commit:</p>
+<p><a class="btn primary" href="downloads/tessera-vs-neoforge-1.21.1.patch">tessera-vs-neoforge-1.21.1.patch</a> <span class="muted small">code only — sources, tests, patches to Minecraft; the documents and harness are in <code>engine/</code></span></p>
+<pre><code>git clone https://github.com/neoforged/NeoForge.git
+cd NeoForge
+git checkout 127d502d9cf0cb3eb8aa0fe22f2f93b6bdae71c6
+git apply /path/to/tessera-vs-neoforge-1.21.1.patch</code></pre>
+<p>The tree is organised in three layers, and this is why the engine is cheap to rebase: <code>src/main/java/net/neoforged/neoforge/…</code> is unpatched and compiled into the same unit as Minecraft (engine logic belongs here); <code>projects/neoforge/src/main/java/net/minecraft/…</code> is patched Minecraft (every line is rebase cost — only call sites go here); <code>projects/base/</code> is pristine reference and is never edited. The repository holds the <em>patch files</em> in <code>engine/patches/</code>, not decompiled Minecraft sources.</p>
+
+<h2 id="jdk">2. JDK 21, per invocation</h2>
+<p>The fork's Gradle wrapper (8.13) cannot run on JDK 25. The project's machine had <code>JAVA_HOME</code> pointing at 25 and overrode it for each invocation — never globally, and never via <code>org.gradle.java.home</code> in the fork's own <code>gradle.properties</code> (which pollutes the diff against upstream):</p>
+<pre><code>export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-21.0.9.10-hotspot"</code></pre>
+
+<h2 id="tasks">3. Gradle tasks</h2>
+<pre><code>cd engine
+./gradlew setup                    # decompile + apply patches (~2 min)
+./gradlew :neoforge:compileJava
+./gradlew :neoforge:genPatches     # capture edits to patched Minecraft sources
+./gradlew applyAllFormatting
+./gradlew :tests:junitTest
+./gradlew :tests:runGameTestServer
+./gradlew :neoforge:installerJar :neoforge:universalJar</code></pre>
+<p>Call <code>applyAllFormatting</code> and <code>genPatches</code> as <strong>separate invocations</strong> — together they failed on a Gradle dependency check. The documents disagree on their relative order (one says <code>genPatches</code> first, otherwise the formatter checks stale patches and fails misleadingly; the last session's note lists <code>applyAllFormatting</code> first); the order above is the one in HANDOVER_PHASE_3 §7.</p>
+<div class="callout warn"><span class="title">Three traps that cost time</span>
+<ul>
+<li><strong><code>setup</code> destroys unsaved edits</strong> to patched Minecraft sources. Always <code>genPatches</code> first. This bites when widening access: <code>accesstransformer.cfg</code> entries only take effect on a fresh <code>setup</code>, and an AT that widens a method must widen every override too.</li>
+<li><strong>Patched Minecraft classes may not change their import block</strong> (<code>patchesImmaculateApply</code> enforces <code>noImportChanges</code>). Use fully-qualified names in patched files.</li>
+<li>The build number <strong>increments on every build</strong> (it reached 21.1.323). Never hard-code the installer's name; take the newest in <code>build/libs</code>. And verify a patch <em>ran</em> (<code>javap -c</code> on the deployed class), not that it compiled.</li>
+</ul></div>
+
+<h2 id="launch">4. Launching</h2>
+<pre><code>java -jar neoforge-&lt;version&gt;-server-engine-stage-0-installer.jar --installServer
+# accept the EULA, then (Linux):
+java @user_jvm_args.txt @libraries/net/neoforged/neoforge/&lt;version&gt;/unix_args.txt --nogui</code></pre>
+<p><code>win_args.txt</code> is the Windows file. Run under <code>screen</code>/<code>tmux</code>, not <code>nohup</code>: the console colours and boot banner need a terminal, and redirected stdout deliberately turns them off. The GUI's Reboot button asks for exit code 66; the installer's <code>run.bat</code> does not honour it (<a href="docs.html?d=COMPATIBILITY">COMPATIBILITY.md</a> has a replacement launcher).</p>
+
+<h3>The configuration (JVM system properties)</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Property</th><th>Values</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>-Dneoforge.tessera.parallel</code></td><td><code>true</code> / <code>false</code></td><td>Region workers. Off unless enabled. <strong><code>false</code> is the project's own recommendation for any server with players.</strong></td></tr>
+<tr><td><code>-Dneoforge.tessera.workers</code></td><td>integer</td><td>Worker count; default cores − 1.</td></tr>
+<tr><td><code>-Dneoforge.tessera.ownership</code></td><td><code>OFF</code> / <code>LOG</code> / <code>STRICT</code></td><td>Default <code>LOG</code>: reports once per call site and continues; <code>STRICT</code> throws on the first violation; <code>OFF</code> skips checks.</td></tr>
+<tr><td><code>-Dneoforge.tessera.trackerShadow</code></td><td><code>true</code></td><td>Runs the region-owned tracker index beside vanilla and <strong>stops the server on divergence</strong>. Costs a comparison per tick; for deliberate test runs only.</td></tr>
+<tr><td><code>-Dneoforge.tessera.barrierSpinNanos</code></td><td>nanoseconds</td><td><code>0</code> restores the pre-spin barrier exactly (for A/B). Otherwise the budget is adaptive.</td></tr>
+<tr><td><code>-Dneoforge.tessera.profile</code></td><td><code>false</code></td><td>The region-tick profiler is on by default (two <code>nanoTime</code> calls per phase per region per tick); <code>false</code> turns it off.</td></tr>
+<tr><td><code>-Dneoforge.tessera.ansi</code></td><td><code>false</code></td><td>Force plain console output.</td></tr>
+<tr><td><code>-Dneoforge.tessera.allowOptimizers</code></td><td>mod ids, or <code>true</code></td><td>Companion mod: permit exactly those optimizer mods, or all.</td></tr>
+</tbody></table></div>
+<p><code>server.properties</code> additions: <code>region-debug-logging</code> (reports regions ticking more than 500 entities on one thread, broken down by kind) and <code>simple-console</code> (suppresses recurring chatter; never warnings, violations or the shutdown summary). For stress tests the documents also set <code>enable-command-block=true</code> and a raised <code>max-tick-time</code> (300000) so chunk generation does not trip the watchdog.</p>
+
+<h3>The /tessera commands (companion mod)</h3>
+<div class="tablewrap"><table>
+<tbody>
+<tr><td><code>/tessera info</code></td><td>Configuration, optimizer detection, verifier status. Expect “Engine present: Yes”, the ownership policy, and <em>all call sites intact</em>. If they are not, stop: nothing measured afterwards means anything.</td></tr>
+<tr><td><code>/tessera monitor</code></td><td>The live HUD: CPU, MSPT, heap, regions, barriers, worker load, chunk reads, violations, spawns. (<code>status</code> is an alias.)</td></tr>
+<tr><td><code>/tessera regions</code></td><td>The partition per level.</td></tr>
+<tr><td><code>/tessera partition</code></td><td>Every partition and watcher-index counter as <code>key=value</code>.</td></tr>
+<tr><td><code>/tessera profile [reset]</code></td><td>Where a region tick's time goes, per phase, wall and CPU separately, with median and p95 — and the barrier split into work, probing, waiting and a named residual.</td></tr>
+<tr><td><code>/tessera callsites</code></td><td>Every protected call site and its verdict.</td></tr>
+<tr><td><code>/tessera policy</code></td><td>Change ownership enforcement at runtime.</td></tr>
+<tr><td><code>/tessera stats [entity]</code></td><td>Raw counters.</td></tr>
+</tbody></table></div>
+
+<h2 id="companion">5. The companion mod</h2>
+<p>A normal NeoForge 21.1.x mod (moddev 2.0.142, Java 21) in <a href="source.html?f=companion/build.gradle">companion/</a>. It registers nothing — no block, item or data component — so a vanilla client can still join. It compiles against the engine's build output (<code>gradlew :neoforge:jar</code> must have run in <code>engine/</code> first); <code>engine_fork_dir</code> in its <code>gradle.properties</code> already points at <code>../engine</code>. <strong>MixinSquared 0.2.0-beta.6</strong> was a local jar in <code>libs/</code> (<code>compileOnly</code>); it is not included — put a copy into <code>companion/libs/</code> (C2ME ships it at runtime via JarJar). The two guard tests run with <code>./gradlew test</code>.</p>
+
+<h2 id="harness">6. The load-test harness</h2>
+<p>All the measurements were driven by Python scripts talking RCON to a sandbox server (2,398 lines, <a href="source.html?f=engine/scratchpad/rcon.py">scratchpad/</a>). They read the port and password from the sandbox's own <code>server.properties</code> (pointed to by <code>TESSERA_SERVER</code>) so a run cannot be aimed at the wrong server. Notable ones: <code>soak.py</code> (unattended cycles with a thirteen-pattern log scrape), <code>corridor.py</code> (the split-migration corridor), <code>crossover.py</code>, <code>spin_ab.py</code> (an A/B that <em>refuses</em> if the load was not equal), <code>afk_voyage.py</code> (the 50-minute run). Gotchas the documents record: Python buffers stdout when redirected (<code>python -u</code>); wait on the RCON <em>port</em>, not on a log line (<code>latest.log</code> still holds the previous run for a moment); run the Windows <code>.bat</code> sync via PowerShell, not Bash.</p>
+
+<h2 id="tests">7. Tests</h2>
+<p>25 unit-test classes (6,453 lines) under <code>tests/src/junit/</code>, written to be red against the old behaviour first. They include <code>PatchedFieldSignatureTest</code> (fails the build on any erased-type change to a patched field), <code>LevelWideStateCheckTest</code> (reads the patched sources and requires each level-wide check to be the <em>first</em> statement), <code>SplitMigrationCorridorTest</code> (including three near-misses written as tests that pass by producing zero) and <code>RegionizedTrackerIndexTest</code>. The last documented counts: a full run of 28 classes / 180 tests with 0 failures during the tracker work, and 154/154 required game tests earlier (one optional game test, <code>testFeatureGating</code>, fails upstream as well); later handovers say only “all unit tests green”.</p>
+</div>
+
+</div></main>
+<footer class="site"><div class="container">
+<div class="cols">
+<div><h4>Tessera</h4><p>A regionised, multithreaded server engine for NeoForge 1.21.1 — by EpicSkydex. Work in progress, not fully playable yet; last engineering commit 2026-08-07.</p><p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft, and not affiliated with NeoForged.</p></div>
+<div><h4>Explore</h4><p><a href="index.html">Overview</a><br><a href="architecture.html">Architecture</a><br><a href="findings.html">Findings</a><br><a href="measurements.html">Measurements</a><br><a href="compatibility.html">Mods</a><br><a href="timeline.html">Timeline</a><br><a href="source.html">Source</a><br><a href="docs.html">Documents</a><br><a href="build.html">Build & run</a><br><a href="about.html">About</a></p></div>
+<div><h4>Take it with you</h4><p><a href="downloads/tessera-vs-neoforge-1.21.1.patch">Engine patch vs NeoForge 1.21.1</a> (code only)<br><a href="source.html">Browse every source file</a><br><a href="about.html#licence">Licence</a><br>Site assembled 2026-12-01</p></div>
+</div></div></footer>
+<script src="assets/site.js?v=64d1f9bd"></script>
+
+</body>
+</html>

@@ -1,0 +1,20 @@
+title: Timeline
+desc: The whole history of Tessera, day by day, from the first regionised commit on 2026-07-28 to the last on 2026-08-07, built from the git logs of the engine fork and the companion mod.
+---
+<p class="kicker">History</p>
+<h1>Timeline</h1>
+<p class="lede">Nine working days between 2026-07-28 and 2026-08-07, 100-odd commits, and no commits since. Built directly from the git logs of the two repositories.</p>
+
+<div class="prose">
+<h2 id="before">Before: the proof of concept that did the wrong thing</h2>
+<p>Tessera replaced an earlier attempt called <code>Asyncengine</code>, a mod that parallelised the entity list while leaving the world shared and then tried to bolt safety on afterwards: about seven mixin interception points, a write buffer (<code>DeltaBuffer</code>), deferred spawn and removal queues, retrofitted locks. Its failure mode defined the new design — write-buffering broke read-your-own-writes and vanilla ordering (item loss and duplication), the guard list was unbounded and depended on which mods were installed, and catch-and-log turned races into silent state corruption. All of it was <em>deleted rather than ported</em> (<a href="findings.html#f01">F01</a>). The rest of the story is the replacement: a fork of NeoForge with ownership instead of interception, staged as 0 → 1 → 2, stability explicitly ahead of speed.</p>
+</div>
+
+<h2 id="days">The nine days</h2>
+{{timeline}}
+
+<div class="prose">
+<h2 id="after">Since 2026-08-07</h2>
+<p>No commits yet. The open items in the project's own handover were, in order: the multiplayer question (never answered), the same measurements on <strong>Linux</strong> (never run), the non-monotonic parallelism curve (unexplained), a piston machine across a region border (untested — it needs a client and four layouts did not fly), and the two unrepaired structures. The release package for the Phase 3 play-test was frozen on 2026-07-30 at build 21.1.273 and later builds reached 21.1.323.</p>
+<p class="muted small">This site was assembled on 2026-12-01 from the repositories as they were left. The engineering commits are the project's; nothing in the source was changed except two usernames of third-party players, redacted from documents and a harness comment.</p>
+</div>

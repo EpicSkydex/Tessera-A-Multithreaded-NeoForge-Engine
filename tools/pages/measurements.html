@@ -1,0 +1,92 @@
+title: Measurements
+desc: Every recorded Tessera measurement in one place — crossover curve, the barrier sleep A/B, soaks, GC, the POI repair — with an honest table of what is proven and what is not.
+---
+<p class="kicker">Evidence</p>
+<h1>Measurements</h1>
+<p class="lede">Numbers as the project's own logs and handovers recorded them. They were not re-run for this site, and nobody outside the project audited them.</p>
+
+<div class="callout warn"><span class="title">Read the numbers with these limits</span>
+<ul>
+<li><strong>One host.</strong> Windows 11, 24 logical cores (23 region workers), headless, driven over RCON. <strong>Never run on Linux.</strong> The −92 % barrier result is a Windows timer-resolution result; on Linux the gain is expected to be a fraction of it.</li>
+<li><strong>Synthetic load.</strong> Herds, command-block churn, scripted teleports and force-loaded areas — plus one AFK player carried through ungenerated terrain. Until 2026-08-06 the synthetic loads used passive mobs (cows, pigs) that have no village-walking goal, which is why an entire class of defects was invisible.</li>
+<li><strong>Almost never more than two players, never for hours.</strong> The longest session with a real client is 50 minutes, one AFK player. The one outside run (three players, a VPS) crashed before it measured anything.</li>
+<li><strong>Everything before 2026-08-06 went through a 14.7 ms sleep</strong> in the barrier (<a href="findings.html#f18">F18</a>). Not wrong, but pessimistic by an unknown amount.</li>
+</ul></div>
+
+<h2 id="proven">Proven and not proven</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Claim</th><th>Status</th><th>What was measured</th></tr></thead>
+<tbody>
+<tr><td>Ownership under parallel load</td><td><span class="tag ok">proven*</span></td><td>6.19 billion owned chunk reads vs 25 030 foreign; 0 violations in 1 616 902 checks over two unattended soaks (200 cycles, 105 min). *The checks were pointed at block writes — they could not see the PoiManager race (<a href="findings.html#f14">F14</a>).</td></tr>
+<tr><td>Ownership on 451 mods</td><td><span class="tag ok">proven</span></td><td>1 912 969 checks, 0 violations; 139 M owned reads vs 222 foreign</td></tr>
+<tr><td>Ownership on 451 mods, moving 50 minutes</td><td><span class="tag mid">1 violation</span></td><td>536 177 980 owned reads, 3 misses; <strong>1 violation of 36 620 678 checks</strong> (a growing plant's drop — <a href="findings.html#f13">F13</a>); 32 splits, 0 deferred, 0 partition defects</td></tr>
+<tr><td>Cross-region inbox delivery</td><td><span class="tag ok">proven</span></td><td>276 250 posted, 276 250 delivered (was 0 of 1 023 655)</td></tr>
+<tr><td>Partition membership</td><td><span class="tag ok">proven</span></td><td>admission and release on one predicate; 400 cycles return to the exact starting shape every time</td></tr>
+<tr><td>Entity-tracking index migration</td><td><span class="tag ok">proven</span></td><td>3 636 merges and 3 636 split moves over 404 unattended cycles — exactly 9 per split, predicted before the run</td></tr>
+<tr><td>Tracker shadow agrees with vanilla</td><td><span class="tag ok">proven</span></td><td>one player 742 959 comparisons; two players, whole session <strong>966 508 comparisons, 0 divergences</strong>, 701 transitions, 227 retirements, four real splits</td></tr>
+<tr><td>What the barrier's time is made of</td><td><span class="tag ok">proven</span></td><td>pump + probe + parked + named residual sum to the whole; 220 718 pumped tasks = 0.8 % of it</td></tr>
+<tr><td>Parallelism on 451 mods</td><td><span class="tag ok">measured</span></td><td><code>dispatchParallelism</code> 2.44 (<code>parallelism</code> 1.84) over 50 min of continuous chunk generation; 65 893 barriers, 97 % without a park</td></tr>
+<tr><td>Modpack viability</td><td><span class="tag ok">measured</span></td><td>ATM10, 451 mods boots, runs and shuts down clean; 19 call sites verified, 0 deleted</td></tr>
+<tr><td>Level-wide POI state under two regions</td><td><span class="tag ok">repaired &amp; exercised</span></td><td>5 538 915 accesses, 0 outside the claim; level-wide violations 5 545 454 → 0</td></tr>
+<tr><td><strong>Tessera on Linux</strong></td><td><span class="tag no">never run</span></td><td>—</td></tr>
+<tr><td><strong>Many players, far apart, for hours</strong></td><td><span class="tag no">never measured</span></td><td>attempted 2026-08-06 by a third party; no numbers returned</td></tr>
+<tr><td>Why the curve falls above ~609 µs</td><td><span class="tag no">unexplained</span></td><td><code>parallelism</code> peaks at 2.36 and declines; region imbalance is a suspect, not a finding</td></tr>
+<tr><td>Piston machines across a region border</td><td><span class="tag no">untested</span></td><td>needs a real client; four layouts built, none flew</td></tr>
+<tr><td><code>StructureCheck</code>, <code>Raids</code> repairs</td><td><span class="tag no">not exercised</span></td><td>need fresh chunk generation and a Bad-Omen raid respectively</td></tr>
+<tr><td><code>GameEventDispatcher</code>, <code>EndDragonFight</code></td><td><span class="tag no">not repaired</span></td><td>identified, never measured</td></tr>
+<tr><td>Spawn-delivery violations</td><td><span class="tag mid">intermittent</span></td><td>1–19 per run against millions of checks; three distinct mechanisms attributed, none fixed</td></tr>
+<tr><td>Long runs with real players</td><td><span class="tag no">never</span></td><td>longest: 50 min, one moving player</td></tr>
+</tbody></table></div>
+
+<h2 id="crossover">Where does dispatching start to pay?</h2>
+<p>Two players parked 5 657 blocks apart in the mod-free “clean room”, entity load raised in steps, 150 s and 3 000 barriers each. With the old park the break-even looked like ~5 ms of entity CPU per region per tick. After the spin fix the lowest rung the harness can produce reads exactly 1.00 and everything above gains.</p>
+<figure class="chart">{{svg:crossover}}<figcaption>Orange: before — each barrier slept ~14.7 ms. Teal: after — spin, then park. Points are joined in the order the load steps were run (they are not sorted by x — entity CPU per region does not rise monotonically with the step). The dashed line is “no better than serial”. Peak 2.36 against a ceiling of 3.0 with three regions. The curve is not monotonic and nobody knows why; and the early rungs vary the <em>number of regions holding entities</em> more than the work per region. Source: HANDOVER_PHASE_3 §4k and §4l.</figcaption></figure>
+
+<h2 id="ab">The A/B that found the sleep</h2>
+<p>One server, one world, one load — with the load asserted equal before the comparison counted. 120 s each, 4 800 region tasks in both.</p>
+<figure class="chart">{{svg:ab}}<figcaption>Barrier wall time −92.2 % for 1.2 % of one core (1 441.6 ms of spin in a 120 s window). Across the whole follow-up crossover run, 16 436 of 22 914 barriers never parked and the parks that remained fell from 14 730 µs to 960 µs. Entity CPU was 3 132.8 → 2 955.8 ms, i.e. the work itself did not change.</figcaption></figure>
+
+<h2 id="atm">Fifty minutes on 451 mods</h2>
+<p>One player, AFK, carried in spectator mode through ground that had never been generated — 56 640 blocks in 1 180 steps — with mob spawning on and a second populated region held on force-loaded ground so the barrier had something to dispatch.</p>
+<figure class="chart">{{svg:barrier}}<figcaption>What 289 787 ms of barrier wall time consisted of. <code>parallelism</code> 1.84, <code>dispatchParallelism</code> 2.44, <code>pumpShare</code> 24.6 %: the first run in which the barrier split mattered materially. The spin budget oscillated between 3.86 and 10.00 ms on its own and settled near 5–6 ms; spin resolved 63 894 of 65 893 barriers (97 %).</figcaption></figure>
+
+<h2 id="runs">Reference runs</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Date</th><th>Setup</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>2026-07-28</td><td>mod-free clean room, 4 m 59 s under load, STRICT</td><td>0 violations in 3 256 782 checks; 1 337 090 542 owned reads, 5 foreign; 4 438 barriers over 13 314 region tasks</td></tr>
+<tr><td>2026-07-29</td><td>212 mods, 13 m 30 s, STRICT + parallel, C2ME shims</td><td>1 174 574 owned reads; 615 barriers over 1 230 tasks; 0 violations in 675 301 checks (baseline it replaced: 0 reads, 0 barriers, 825 checks)</td></tr>
+<tr><td>2026-07-30</td><td>4 mods, four force-loaded regions >256 blocks apart, 7 m 41 s</td><td>7 918 barriers over 31 594 tasks (3.99 regions/barrier); 62 908 220 owned reads, 400 foreign; 416 transfers, 416 completed; 0 violations in 2 128 429 checks</td></tr>
+<tr><td>2026-07-31</td><td>ATM10, tracker shadow, one player, build 21.1.281</td><td>25 341 section comparisons agreed; 81 sections seeded on adoption; 0 violations in 945 081 checks (previous runs reported 0 comparisons)</td></tr>
+<tr><td>2026-08-01</td><td>soak with the merge/split corridor, 400 cycles, 53.5 min</td><td>merged 3 636, split moves 3 636, retired 404; 15 549 barriers; 156 M owned reads, 0 foreign; 742 959 comparisons, 0 divergences; 0 violations in 129 838 checks</td></tr>
+<tr><td>2026-08-01</td><td>unattended soak, 200 cycles / 105 min (incl. ~150 000 TNT, cross-dimension transfers)</td><td>6.19 G owned reads, 25 030 foreign; 121 715 barriers over 694 652 tasks; 0 violations in 1 616 902 checks</td></tr>
+<tr><td>2026-08-02</td><td>clean room, two accounts 5 657 blocks apart, 5 min</td><td>165 810 shadow comparisons, 0 divergences; <code>parallelism</code> 0.61 (explained 2026-08-06)</td></tr>
+<tr><td>2026-08-06</td><td>barrier A/B, then 50 min on 451 mods, then two-village POI runs</td><td>see the charts above and <a href="findings.html#f15">F15</a></td></tr>
+</tbody></table></div>
+
+<h2 id="gc">Garbage collection</h2>
+<div class="tablewrap"><table>
+<thead><tr><th></th><th>boot (451 mods loading)</th><th>steady state</th></tr></thead>
+<tbody>
+<tr><td>pauses</td><td class="num">164</td><td class="num">11 in 227 s</td></tr>
+<tr><td>p50 / max</td><td class="num">13.2 ms / 108.7 ms</td><td class="num">16.3 ms / <strong>770.8 ms</strong></td></tr>
+<tr><td>share of wall time</td><td class="num">1.41 %</td><td class="num"><strong>0.40 %</strong></td></tr>
+<tr><td>allocation reclaimed</td><td class="num">~507 MB/s</td><td class="num">~61 MB/s</td></tr>
+</tbody></table></div>
+<p>A single Full GC of 770 ms — fifteen ticks — appeared in both runs. The question is pauses, not allocation.</p>
+
+<h2 id="summary">How to read the shutdown summary</h2>
+<p>The shutdown summary is the product: every number exists because a null result was once misread. Read them together; individually several lie.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Line</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td><code>N barrier(s) over M region task(s)</code></td><td>Read first. <strong>Zero means no worker ran and nothing about parallelism was tested</strong>, whatever else the run says.</td></tr>
+<tr><td>owned (direct) / foreign (blocking hand-off) chunk reads</td><td>Foreign reads are the deadlock path; they must be few and must fall back. Owned reads of 0 means a mod replaced the fast path (<a href="findings.html#f07">F07</a>).</td></tr>
+<tr><td>chunk tasks run by the barrier for blocked workers</td><td>Non-zero: the barrier had to work. Each would have been a hang.</td></tr>
+<tr><td>entity transfers: X begun (Y on a worker), Z completed</td><td><strong>X must equal Z.</strong></td></tr>
+<tr><td>entity ticks on unowned ground / placeless ticker ticks</td><td>First must be 0 (<code>adopt</code> guarantees it). Second is Lithium's positionless placeholder tickers — separate on purpose.</td></tr>
+<tr><td>N ownership violations across M checks</td><td><strong>Zero violations across zero checks is not a pass.</strong></td></tr>
+<tr><td>level-wide checks / violations (and per structure)</td><td>A separate pair from the block-write one, deliberately: they answer a different question. A structure missing from the list is one nothing reached.</td></tr>
+<tr><td>Tracker shadow: comparisons, merged, split moves</td><td><code>0 comparisons</code> = measured nothing; <code>0 merged</code> / <code>0 split moves</code> = a migration path never ran and agreement proves nothing about it. The server prints its own warning in that case.</td></tr>
+<tr><td><code>dispatchParallelism</code> vs <code>parallelism</code></td><td>Entity CPU divided by barrier wall time with, respectively without, the pump (chunk work done for blocked workers).</td></tr>
+</tbody></table></div>
